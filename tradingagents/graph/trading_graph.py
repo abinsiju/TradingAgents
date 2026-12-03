@@ -20,6 +20,7 @@ from tradingagents.memory.reflection import Reflector
 from tradingagents.paper.portfolio import paper_portfolio
 from tradingagents.reporting import write_report_tree
 from tradingagents.risk import load_limits
+from tradingagents.risk.calendar_context import calendar_for_run
 from tradingagents.risk.node import create_risk_manager_node
 from tradingagents.risk.rules_context import trade_rules_for_run
 
@@ -318,6 +319,8 @@ class TradingAgentsGraph:
             portfolio_context=portfolio.render(company_name) if portfolio is not None else "",
             trade_rules_context=(trade_rules_for_run(self.risk_limits, company_name, trade_date)
                                  if getattr(self, "risk_limits", None) else ""),
+            calendar_context=(calendar_for_run(self.risk_limits, trade_date)
+                              if getattr(self, "risk_limits", None) else ""),
         )
         # None: no book was given and none could be read, which is not the same as a flat one.
         state["held_units"] = (None if portfolio is None else

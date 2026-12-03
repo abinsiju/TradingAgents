@@ -19,6 +19,7 @@ class Propagator:
         instrument_context: str = "",
         portfolio_context: str = "",
         trade_rules_context: str = "",
+        calendar_context: str = "",
     ) -> dict[str, Any]:
         """Create the initial state for the agent graph.
 
@@ -34,6 +35,7 @@ class Propagator:
             "asset_type": asset_type,
             "instrument_context": instrument_context,
             "trade_rules_context": trade_rules_context,
+            "calendar_context": calendar_context,
             "trade_date": str(trade_date),
             "past_context": past_context,
             "memory_note": "",

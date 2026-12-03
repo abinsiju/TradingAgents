@@ -179,12 +179,16 @@ def get_instrument_context_from_state(state: Mapping[str, Any]) -> str:
     consumer is never forced to make a yfinance call mid-graph.
     """
     context = state.get("instrument_context")
-    if isinstance(context, str) and context.strip():
-        return context
-    return build_instrument_context(
-        str(state["company_of_interest"]),
-        state.get("asset_type", "stock"),
-    )
+    if not (isinstance(context, str) and context.strip()):
+        context = build_instrument_context(
+            str(state["company_of_interest"]),
+            state.get("asset_type", "stock"),
+        )
+    # Every agent reads this, so the real dates of the next high-impact events reach all of them.
+    calendar = state.get("calendar_context")
+    if isinstance(calendar, str) and calendar.strip():
+        context = f"{context}\n{calendar}"
+    return context
 
 
 def get_trade_rules_from_state(state: Mapping[str, Any]) -> str:
