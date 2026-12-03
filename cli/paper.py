@@ -65,7 +65,7 @@ def submit(
 
 
 @paper_app.command("update")
-def update(as_of: str = typer.Option(None, "--as-of", help="Process bars up to this date, YYYY-MM-DD (default today)")):
+def update(as_of: str = typer.Option(None, "--as-of", help="Process bars up to this date, YYYY-MM-DD (default: the last completed session)")):
     """Fill pending orders and move every open position over the new bars."""
     limits = _limits()
     ledger = PaperLedger.load(limits.ledger_path)

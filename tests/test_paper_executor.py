@@ -457,3 +457,47 @@ class TestLedgerAndAccount:
         ex.update(D4)
         s = summarize(ex.ledger, limits)
         assert s["closed"] == 2 and s["win_rate"] == 0.5 and s["average_r"] == pytest.approx(0.5)
+
+
+@pytest.mark.unit
+class TestOnlyCompletedSessions:
+    def test_the_last_completed_session_depends_on_the_new_york_clock(self):
+        from tradingagents.paper import completed_through
+        cases = [
+            (datetime(2026, 12, 3, 15, 2, tzinfo=UTC), date(2026, 12, 2)),    # 10:02 ET: Thursday still trading
+            (datetime(2026, 12, 3, 21, 29, tzinfo=UTC), date(2026, 12, 2)),   # 16:29 ET: not yet final
+            (datetime(2026, 12, 3, 21, 30, tzinfo=UTC), date(2026, 12, 3)),   # 16:30 ET: final
+            (datetime(2026, 12, 3, 4, 0, tzinfo=UTC), date(2026, 12, 2)),     # 23:00 ET the evening before
+            (datetime(2027, 6, 9, 20, 29, tzinfo=UTC), date(2027, 6, 8)),     # 16:29 EDT
+            (datetime(2027, 6, 9, 20, 30, tzinfo=UTC), date(2027, 6, 9)),     # 16:30 EDT
+        ]
+        for now, expected in cases:
+            assert completed_through(now) == expected, now
+
+    def test_the_default_update_ignores_a_bar_that_is_still_forming(self, limits):
+        bars = FakeBars(GLD=[bar(D3, 101.0, 103.0, 99.0, 102.0)])
+        morning = datetime(2026, 12, 3, 15, 2, tzinfo=UTC)
+        ex = executor(limits, bars, now=lambda: morning)
+        submit(ex, order_type="market")
+        report = ex.update()                      # the 3rd is trading: nothing may fill on it
+        assert not report.filled and ex.ledger.positions == [] and report.pending
+
+    def test_the_default_update_uses_the_bar_once_the_session_is_final(self, limits):
+        bars = FakeBars(GLD=[bar(D3, 101.0, 103.0, 99.0, 102.0)])
+        evening = datetime(2026, 12, 3, 22, 0, tzinfo=UTC)
+        ex = executor(limits, bars, now=lambda: evening)
+        submit(ex, order_type="market")
+        assert ex.update().filled
+
+    def test_a_stop_is_not_hit_by_todays_unfinished_low(self, limits):
+        bars = FakeBars(GLD=[bar(D3, 101.0, 103.0, 99.0, 102.0), bar(D4, 100.0, 101.0, 94.0, 96.0)])
+        ex = executor(limits, bars, now=lambda: datetime(2026, 12, 4, 15, 0, tzinfo=UTC))   # Friday morning
+        submit(ex)
+        ex.update()
+        assert len(ex.ledger.positions) == 1 and ex.ledger.closed == []      # Friday's low does not count yet
+
+    def test_an_explicit_date_is_used_as_given(self, limits):
+        bars = FakeBars(GLD=[bar(D3, 101.0, 103.0, 99.0, 102.0)])
+        ex = executor(limits, bars, now=lambda: datetime(2026, 12, 3, 15, 2, tzinfo=UTC))
+        submit(ex, order_type="market")
+        assert ex.update(D3).filled

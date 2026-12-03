@@ -9,7 +9,8 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from tradingagents.agents.schemas import TradeDirection, TradeProposal
 from tradingagents.paper import rules
@@ -32,6 +33,20 @@ class UpdateReport:
     no_data: list[str] = field(default_factory=list)
 
 
+# A US session's bar is final only after the 16:00 New York close; the extra half hour lets vendors settle it.
+SESSION_FINAL = time(16, 30)
+
+
+def completed_through(now: datetime) -> date:
+    """The last date whose daily bar is final at ``now``: today after 16:30 New York time, else yesterday.
+
+    Vendors serve today's bar all day with the live price in it, so an update that took "today" would fill
+    and stop trades on a half-finished bar.
+    """
+    local = now.astimezone(ZoneInfo("America/New_York"))
+    return local.date() if local.time() >= SESSION_FINAL else local.date() - timedelta(days=1)
+
+
 def bar_close_time(day: date) -> datetime:
     """When a daily bar's P&L is booked: after the US close, so the New York date is the bar's date."""
     return datetime.combine(day, time(21, 0), tzinfo=UTC)
@@ -48,7 +63,9 @@ class PaperExecutor:
         ledger: PaperLedger,
         bars: BarProvider = yahoo_bars,
         on_close: Callable[[PaperLedger, dict], None] | None = None,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ):
+        self.now = now
         self.limits = limits
         self.ledger = ledger
         self.bars = bars
@@ -99,8 +116,12 @@ class PaperExecutor:
     # -- updating -------------------------------------------------------
 
     def update(self, as_of: date | None = None) -> UpdateReport:
-        """Walk every pending order and open position over the bars up to ``as_of``. Idempotent."""
-        as_of = as_of or datetime.now(UTC).date()
+        """Walk every pending order and open position over the bars up to ``as_of``. Idempotent.
+
+        By default ``as_of`` is the last completed session (see ``completed_through``), so a session still
+        trading is never treated as a finished bar. A date you pass is used as given.
+        """
+        as_of = as_of or completed_through(self.now())
         report = UpdateReport()
         tickers = sorted({row["ticker"] for row in (*self.ledger.orders, *self.ledger.positions)})
         cache: dict[str, list[rules.Bar]] = {}

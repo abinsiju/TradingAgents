@@ -2,7 +2,7 @@
 
 from .account import render, summarize, unrealized
 from .bars import BarProvider, yahoo_bars
-from .executor import PaperExecutor, UpdateReport, bar_close_time
+from .executor import PaperExecutor, UpdateReport, bar_close_time, completed_through
 from .rules import Bar
 from .track_record import (
            agent_stats,
@@ -11,6 +11,6 @@ from .track_record import (
            settle_on_close,
 )
 
-__all__ = ["Bar", "BarProvider", "PaperExecutor", "UpdateReport", "agent_stats", "bar_close_time",
+__all__ = ["Bar", "BarProvider", "PaperExecutor", "UpdateReport", "agent_stats", "bar_close_time", "completed_through",
            "extract_agent_calls", "render", "render_track_record", "settle_on_close", "summarize", "unrealized",
            "yahoo_bars"]
