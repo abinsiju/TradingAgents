@@ -6,7 +6,8 @@ When a position closes, every agent that made a call in that run gets a row. The
   recommendation, the Trader's action, the Portfolio Manager's rating and trade. It is scored right or wrong against
   the entry-to-exit move, and given the R of taking its side.
 * A probability that an event happens: the Bull's chance that the price rises and the Bear's chance that it falls
-  (their "my side is right"), and, once it exists, the Devil's Advocate's chance that the trade loses. It is scored
+  (their "my side is right"), and the chance that the trade loses, from the three risk debaters and, once it exists,
+  the Devil's Advocate. It is scored
   with a Brier score, (probability - outcome) squared, so being confidently wrong costs more than being cautious.
   A coin-flip forecast scores 0.25; lower is better.
 
@@ -67,6 +68,11 @@ def extract_agent_calls(state: dict) -> list[dict]:
     debate = state.get("investment_debate_state") or {}
     probability_call("Bull Researcher", debate.get("bull_probability"), MARKET_UP)
     probability_call("Bear Researcher", debate.get("bear_probability"), MARKET_DOWN)
+
+    risk = state.get("risk_debate_state") or {}
+    for key, agent in (("aggressive", "Aggressive Analyst"), ("conservative", "Conservative Analyst"),
+                       ("neutral", "Neutral Analyst")):
+        probability_call(agent, risk.get(f"{key}_probability"), TRADE_LOSES)
 
     plan = _labelled(state.get("investment_plan"), "Recommendation")
     direction_call("Research Manager", _RATING_DIRECTION.get((plan or "").lower()), plan)

@@ -114,6 +114,9 @@ Write these sections, in this order, starting with the rating on its own line:
             "current_conservative_response": risk_debate_state["current_conservative_response"],
             "current_neutral_response": risk_debate_state["current_neutral_response"],
             "count": risk_debate_state["count"],
+            "aggressive_probability": risk_debate_state.get("aggressive_probability"),
+            "conservative_probability": risk_debate_state.get("conservative_probability"),
+            "neutral_probability": risk_debate_state.get("neutral_probability"),
         }
 
         return {

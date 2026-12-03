@@ -426,10 +426,11 @@ Simulated and internal: no broker connection. Code in `tradingagents/paper/`, co
     Portfolio Manager's rating and trade.
   - *Probability calls*, scored with a Brier score `(p - outcome)^2` (0.25 is a coin flip, lower is better, confident
     misses cost most): the Bull and Bear each end with `PROBABILITY: 0-100` that their side is right (the price rises,
-    or falls, over the life of the trade). The line is kept out of the argument the other side answers. The ledger
-    also settles an event `trade_loses` (net P&L below zero) for the Devil's Advocate once that agent exists.
-  - *Not scored:* the Aggressive, Conservative and Neutral risk debaters make no call yet. A call with no readable line
-    is recorded and left unscored. `agent_stats()` gives hits, mean R and mean Brier per agent: the leaderboard's data.
+    or falls, over the life of the trade); the Aggressive, Conservative and Neutral risk debaters each end with
+    `PROBABILITY: 0-100` that the trade loses (net P&L below zero), whichever side they argued. The line is kept out of
+    the argument the others answer. The same `trade_loses` event is ready for the Devil's Advocate. The risk debaters
+    assess the Trader's proposal while the executed trade is the Portfolio Manager's, so the two can differ. A call
+    with no readable line is recorded and left unscored. `agent_stats()` gives hits, mean R and mean Brier per agent: the leaderboard's data.
 - **Limits of the simulation:** daily bars only, so intraday order is guessed (pessimistically). No partial fills,
   no overnight financing, no dividends, and futures contract specifications are not modelled.
 

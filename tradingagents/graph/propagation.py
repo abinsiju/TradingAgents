@@ -58,6 +58,9 @@ class Propagator:
                     "current_conservative_response": "",
                     "current_neutral_response": "",
                     "count": 0,
+                    "aggressive_probability": None,
+                    "conservative_probability": None,
+                    "neutral_probability": None,
                 }
             ),
             "market_report": "",

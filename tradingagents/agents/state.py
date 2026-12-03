@@ -42,6 +42,9 @@ class RiskDebateState(TypedDict):
         str, "Latest response by the neutral analyst"
     ]
     count: Annotated[int, "Length of the current conversation"]
+    aggressive_probability: Annotated[float | None, "Aggressive analyst's latest 0-100 probability that the trade loses"]
+    conservative_probability: Annotated[float | None, "Conservative analyst's latest 0-100 probability that the trade loses"]
+    neutral_probability: Annotated[float | None, "Neutral analyst's latest 0-100 probability that the trade loses"]
 
 
 class AgentState(MessagesState):

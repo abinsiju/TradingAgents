@@ -5,6 +5,11 @@ from tradingagents.agents.context import (
     opponent_argument_or_opening,
     report_or_absent,
 )
+from tradingagents.agents.stance import (
+    LOSS_PROBABILITY_INSTRUCTION,
+    parse_probability,
+    strip_probability,
+)
 
 
 def create_conservative_debator(llm):
@@ -43,11 +48,13 @@ Latest World Affairs Report: {news_report}
 Company Fundamentals Report: {fundamentals_report}
 Here is the current conversation history: {history} Here is the last response from the aggressive analyst: {current_aggressive_response} Here is the last response from the neutral analyst: {current_neutral_response}. If there are no responses from the other viewpoints yet, present your own argument based on the available data.
 
-Engage by questioning their optimism and emphasizing the potential downsides they may have overlooked. Address each of their counterpoints to showcase why a conservative stance is ultimately the safest path for the firm's assets. Focus on debating and critiquing their arguments to demonstrate the strength of a low-risk strategy over their approaches. Output conversationally as if you are speaking without any special formatting.""" + get_language_instruction()
+Engage by questioning their optimism and emphasizing the potential downsides they may have overlooked. Address each of their counterpoints to showcase why a conservative stance is ultimately the safest path for the firm's assets. Focus on debating and critiquing their arguments to demonstrate the strength of a low-risk strategy over their approaches. Output conversationally as if you are speaking without any special formatting.""" + get_language_instruction() + LOSS_PROBABILITY_INSTRUCTION
 
         response = llm.invoke(prompt)
 
-        argument = f"Conservative Analyst: {response.content}"
+        # The probability is read for scoring and kept out of what the other analysts answer.
+        probability = parse_probability(response.content)
+        argument = f"Conservative Analyst: {strip_probability(response.content)}"
 
         new_risk_debate_state = {
             "history": history + "\n" + argument,
@@ -63,6 +70,10 @@ Engage by questioning their optimism and emphasizing the potential downsides the
                 "current_neutral_response", ""
             ),
             "count": risk_debate_state["count"] + 1,
+            "aggressive_probability": risk_debate_state.get("aggressive_probability"),
+            "conservative_probability": (probability if probability is not None
+                                  else risk_debate_state.get("conservative_probability")),
+            "neutral_probability": risk_debate_state.get("neutral_probability"),
         }
 
         return {"risk_debate_state": new_risk_debate_state}

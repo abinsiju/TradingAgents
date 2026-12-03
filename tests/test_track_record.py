@@ -14,6 +14,8 @@ STATE = {
     "news_report": "news...\n\nSTANCE: direction=bullish; confidence=2",
     "fundamentals_report": "filings...\n\nSTANCE: direction=neutral; confidence=3",
     "investment_debate_state": {"bull_probability": 35.0, "bear_probability": 65.0},
+    "risk_debate_state": {"aggressive_probability": 20.0, "conservative_probability": 70.0,
+                          "neutral_probability": 45.0},
     "sentiment_report": "**Overall Sentiment:** **Mildly Bearish** (Score: 3.5/10)\n**Confidence:** Low\n\nnarrative\n\n"
                         "STANCE: direction=bearish; confidence=2",
     "investment_plan": "**Recommendation**: Underweight\n\n**Rationale**: r\n\n**Strategic Actions**: a",
@@ -80,9 +82,13 @@ class TestExtract:
         assert c["Research Manager"]["call"] is None and c["Portfolio Manager"]["call"] is None
         assert c["Sentiment Analyst"]["call"] is None
 
-    def test_the_risk_debaters_still_make_no_call_of_their_own(self):
-        names = {c["agent"] for c in extract_agent_calls(STATE)}
-        assert not names & {"Aggressive Analyst", "Conservative Analyst", "Neutral Analyst"}
+    def test_each_risk_debater_gives_a_probability_that_the_trade_loses(self):
+        c = calls_by_agent(STATE)
+        for agent, p in (("Aggressive Analyst", 0.2), ("Conservative Analyst", 0.7), ("Neutral Analyst", 0.45)):
+            assert (c[agent]["probability"], c[agent]["event"], c[agent]["call"]) == (p, "trade_loses", None)
+
+    def test_a_missing_risk_probability_is_recorded_unscored(self):
+        assert calls_by_agent({"risk_debate_state": {}})["Neutral Analyst"]["probability"] is None
 
 
 def trade(direction="long", move="up", gross_r=2.0, **kw):
@@ -194,12 +200,15 @@ def test_the_executor_settles_a_run_when_its_position_closes(tmp_path):
     ex.update(date(2026, 12, 4))
 
     rows = {r["agent"]: r for r in ex.ledger.track_record}
-    assert len(rows) == 10 and ex.ledger.closed[0]["exit_reason"] == "stop"
+    assert len(rows) == 13 and ex.ledger.closed[0]["exit_reason"] == "stop"
     assert rows["Portfolio Manager"]["correct"] is False and rows["Portfolio Manager"]["r_multiple"] == pytest.approx(-1.0)
     assert rows["Sentiment Analyst"]["correct"] is True and rows["Sentiment Analyst"]["r_multiple"] == pytest.approx(1.0)
     # The stopped-out long fell: the bearish Market Analyst and the Bear were right, the News Analyst and Bull wrong.
     assert rows["Market Analyst"]["correct"] is True and rows["Market Analyst"]["confidence"] == 4
     assert rows["News Analyst"]["correct"] is False and rows["Fundamentals Analyst"]["correct"] is None
+    # The long was stopped out, so the trade lost: the cautious Conservative was right, the Aggressive was not.
+    assert rows["Conservative Analyst"]["outcome"] == 1 and rows["Conservative Analyst"]["brier"] == pytest.approx(0.09)
+    assert rows["Aggressive Analyst"]["outcome"] == 1 and rows["Aggressive Analyst"]["brier"] == pytest.approx(0.64)
     assert rows["Bear Researcher"]["brier"] == pytest.approx((0.65 - 1) ** 2)
     assert rows["Bull Researcher"]["brier"] == pytest.approx((0.35 - 0) ** 2)
 

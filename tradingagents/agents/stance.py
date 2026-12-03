@@ -49,3 +49,11 @@ def parse_probability(text: str | None) -> float | None:
 def strip_probability(text: str | None) -> str:
     """``text`` without its ``PROBABILITY:`` line, so the other side of the debate argues with the case, not the odds."""
     return _PROBABILITY.sub("", str(text or "")).rstrip()
+
+
+LOSS_PROBABILITY_INSTRUCTION = (
+    "\n\nFinish with one last line, in exactly this form and with nothing after it: PROBABILITY: <0-100>. It is "
+    "your probability, in percent, that the trade under review loses money (is stopped out or closes at a loss). "
+    "Give your honest estimate, whatever side you were arguing: a confident answer that turns out wrong costs more "
+    "than a cautious one."
+)

@@ -8,7 +8,11 @@ from tradingagents.agents.analysts import fundamentals_analyst, market_analyst, 
 from tradingagents.agents.researchers.bear_researcher import create_bear_researcher
 from tradingagents.agents.researchers.bull_researcher import create_bull_researcher
 from tradingagents.agents.schemas import SentimentBand, SentimentReport, render_sentiment_report
+from tradingagents.agents.risk_mgmt.aggressive_debator import create_aggressive_debator
+from tradingagents.agents.risk_mgmt.conservative_debator import create_conservative_debator
+from tradingagents.agents.risk_mgmt.neutral_debator import create_neutral_debator
 from tradingagents.agents.stance import (
+    LOSS_PROBABILITY_INSTRUCTION,
     PROBABILITY_INSTRUCTION,
     STANCE_INSTRUCTION,
     parse_probability,
@@ -183,3 +187,77 @@ class TestSentimentStance:
     def test_a_confidence_outside_one_to_five_is_refused(self):
         with pytest.raises(ValueError):
             self._report(stance_confidence=6)
+
+
+def _risk_state(**probabilities):
+    state = _debate_state(trader_investment_plan="**Action**: Sell")
+    state["risk_debate_state"] = {
+        "history": "", "aggressive_history": "", "conservative_history": "", "neutral_history": "",
+        "latest_speaker": "", "current_aggressive_response": "", "current_conservative_response": "",
+        "current_neutral_response": "", "count": 0, "aggressive_probability": None,
+        "conservative_probability": None, "neutral_probability": None, **probabilities}
+    return state
+
+
+RISK = (("aggressive", create_aggressive_debator), ("conservative", create_conservative_debator),
+        ("neutral", create_neutral_debator))
+
+
+@pytest.mark.unit
+class TestRiskDebaters:
+    def test_the_instruction_is_about_the_trade_losing(self):
+        assert "PROBABILITY: <0-100>" in LOSS_PROBABILITY_INSTRUCTION
+        assert "loses money" in LOSS_PROBABILITY_INSTRUCTION and "whatever side you were arguing" in LOSS_PROBABILITY_INSTRUCTION
+
+    @pytest.mark.parametrize("key, factory", RISK)
+    def test_each_debater_is_asked_for_the_probability_the_trade_loses(self, key, factory):
+        llm = _llm("Argument.\n\nPROBABILITY: 40")
+        factory(llm)(_risk_state())
+        prompt = llm.invoke.call_args[0][0]
+        assert "PROBABILITY: <0-100>" in prompt and "loses money" in prompt
+
+    @pytest.mark.parametrize("key, factory", RISK)
+    def test_the_probability_is_stored_and_kept_out_of_the_argument(self, key, factory):
+        out = factory(_llm("My view of the trade.\n\nPROBABILITY: 35"))(_risk_state())
+        debate = out["risk_debate_state"]
+        assert debate[f"{key}_probability"] == 35.0 and debate["count"] == 1
+        assert "PROBABILITY" not in debate["history"] and "PROBABILITY" not in debate[f"{key}_history"]
+        assert "PROBABILITY" not in debate[f"current_{key}_response"]
+
+    @pytest.mark.parametrize("key, factory", RISK)
+    def test_the_other_debaters_probabilities_are_carried_over(self, key, factory):
+        others = {f"{k}_probability": 11.0 for k, _ in RISK if k != key}
+        out = factory(_llm("Argument.\n\nPROBABILITY: 35"))(_risk_state(**others))
+        assert {k: v for k, v in out["risk_debate_state"].items() if k.endswith("_probability") and k != f"{key}_probability"} == others
+
+    @pytest.mark.parametrize("key, factory", RISK)
+    def test_a_later_round_without_a_line_keeps_the_earlier_one(self, key, factory):
+        out = factory(_llm("Round two, no line."))(_risk_state(**{f"{key}_probability": 60.0}))
+        assert out["risk_debate_state"][f"{key}_probability"] == 60.0
+
+    @pytest.mark.parametrize("key, factory", RISK)
+    def test_an_out_of_range_probability_is_ignored(self, key, factory):
+        out = factory(_llm("Argument.\n\nPROBABILITY: 400"))(_risk_state())
+        assert out["risk_debate_state"][f"{key}_probability"] is None
+
+    def test_the_next_debater_sees_the_case_but_not_the_odds(self):
+        first = create_aggressive_debator(_llm("Bold case.\n\nPROBABILITY: 15"))(_risk_state())
+        state = _risk_state()
+        state["risk_debate_state"] = first["risk_debate_state"]
+        llm = _llm("Careful reply.\n\nPROBABILITY: 70")
+        create_conservative_debator(llm)(state)
+        prompt = llm.invoke.call_args[0][0]
+        assert "Bold case." in prompt and "PROBABILITY: 15" not in prompt
+
+    def test_the_portfolio_manager_passes_the_probabilities_through(self):
+        from tradingagents.agents.managers.portfolio_manager import create_portfolio_manager
+        state = {"company_of_interest": "GLD", "trade_date": "2026-12-02", "past_context": "",
+                 "investment_plan": "p", "trader_investment_plan": "t",
+                 "risk_debate_state": _risk_state(aggressive_probability=20.0, conservative_probability=70.0,
+                                                  neutral_probability=45.0)["risk_debate_state"]}
+        llm = MagicMock()
+        llm.with_structured_output.side_effect = NotImplementedError
+        llm.invoke.return_value = MagicMock(content="**Rating**: Hold")
+        debate = create_portfolio_manager(llm)(state)["risk_debate_state"]
+        assert (debate["aggressive_probability"], debate["conservative_probability"],
+                debate["neutral_probability"]) == (20.0, 70.0, 45.0)
