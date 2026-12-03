@@ -436,6 +436,28 @@ Simulated and internal: no broker connection. Code in `tradingagents/paper/`, co
 - **Limits of the simulation:** daily bars only, so intraday order is guessed (pessimistically). No partial fills,
   no overnight financing, no dividends, and futures contract specifications are not modelled.
 
+### 12.3 Making a tradeable proposal reachable
+
+Five real runs in a row ended flat. The causes were in the prompts, not the risk manager: the agents did not know the
+limits (stops came out under one ATR from entry), nobody told them the book was empty (so "Underweight" became "trim an
+existing holding"), the Fed date was a guess, and the Portfolio Manager's structured call failed on Sonnet 5.5. Changes:
+
+- **Trade rules in the prompt** (`risk/rules_context.py`): at run start code works out, from the real ATR and last
+  close and the limits file, the minimum long and short stop prices, the minimum targets, the entry band and the risk in
+  money. The Trader and the Portfolio Manager read it. No usable ATR: it says so and gives no prices.
+- **The real book** (`paper/portfolio.py`): with no book given, a run reads the paper ledger's open positions and cash.
+  An empty ledger is a true flat book; an unreadable one claims nothing; a backtest never uses it
+  (`paper_portfolio_context`). The context says that with no position a Sell or Underweight view is a new short or flat,
+  and a flat rationale that talks of trimming anyway is noted and logged.
+- **Shorts** (`allow_shorts` under `[per_trade]`, on): same rules as longs with the stop above entry.
+- **Calendar in every agent's context** (`risk/calendar_context.py`): the next three events with New York dates, days
+  after the analysis date and blackout windows, riding on the instrument context every agent reads.
+- **Portfolio Manager on JSON-schema output** for Anthropic (`bind_structured(..., method="json_schema")`); Claude
+  Sonnet 5.5 does not support the forced tool call the default needs. The Research Manager still uses the default
+  method and has not failed so far.
+- **Reddit off** (`reddit_enabled`), and the Market Analyst's table is the last 30 rows without all-zero columns
+  (`price_table_max_rows`); indicators still read the full history.
+
 ## 13. Module map
 
 ```
