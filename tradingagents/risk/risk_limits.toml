@@ -1,0 +1,35 @@
+# Every limit the plain-code risk manager applies lives in this one file.
+# Copy it and point TRADINGAGENTS_RISK_LIMITS (or the `risk_limits_path` config key) at the copy to change
+# a limit. Percentages are percent of account equity. No secrets belong here.
+
+[account]
+equity = 10000.0              # paper account equity before any recorded P&L
+timezone = "America/New_York" # defines "today" and "this week" for the loss caps
+fractional_units = false      # false: whole shares or contracts only
+
+[per_trade]
+max_risk_pct = 1.0            # most equity one trade may lose if its stop is hit
+min_stop_atr = 1.0            # stop at least this many ATRs from entry
+min_reward_risk = 1.5         # take-profit distance / stop distance
+max_entry_distance_atr = 2.0  # entry no further than this from the last close, in ATRs (stale levels)
+max_position_notional_pct = 100.0  # no leverage: one position never exceeds the account
+
+[loss_caps]
+daily_pct = 2.0               # realized loss in a day that halts new trades until the next day
+weekly_pct = 5.0              # realized loss in a week that halts new trades until the next week
+
+[news]
+blackout_minutes = 30         # no new trade this many minutes either side of a high-impact event
+calendar_file = "high_impact_events.csv"  # relative to this file; a missing file rejects every trade
+
+[kill_switch]
+engaged = false               # true halts everything; a KILL_SWITCH file in the risk directory does too
+
+# Correlated groups: combined notional of open positions plus the new one is capped per group.
+[groups.gold_silver]
+max_exposure_pct = 50.0
+members = ["GLD", "SLV", "IAU", "GC=F", "SI=F"]
+
+[groups.nasdaq_tech]
+max_exposure_pct = 50.0
+members = ["QQQ", "NQ=F", "^NDX", "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "GOOG", "META", "TSLA", "AVGO"]

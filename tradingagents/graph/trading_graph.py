@@ -18,6 +18,8 @@ from tradingagents.llm_clients import create_tier_client, tier_provider
 from tradingagents.memory import TradingMemoryLog, settlement
 from tradingagents.memory.reflection import Reflector
 from tradingagents.reporting import write_report_tree
+from tradingagents.risk import load_limits
+from tradingagents.risk.node import create_risk_manager_node
 
 from .checkpointer import checkpoint_step, clear_checkpoint, get_checkpointer, thread_id
 from .conditional_logic import ConditionalLogic
@@ -45,6 +47,7 @@ def _validate_trade_date(trade_date) -> str:
 # whether it checkpoints, and how often it retries a provider.
 _NOT_IN_SIGNATURE = frozenset({
     "results_dir", "data_cache_dir", "memory_log_path", "checkpoint_enabled", "llm_max_retries",
+    "risk_dir",
 })
 
 
@@ -109,7 +112,11 @@ class TradingAgentsGraph:
         self.selected_analysts = tuple(selected_analysts)
 
         # Set up the graph: keep the workflow for recompilation with a checkpointer.
-        self.workflow = self.graph_setup.setup_graph(selected_analysts, memory_node=self._memory_step)
+        # The risk manager is plain code: its limits come from one file, its ledger and log from risk_dir.
+        risk_limits = load_limits(self.config.get("risk_limits_path"), risk_dir=self.config.get("risk_dir"))
+        self.workflow = self.graph_setup.setup_graph(
+            selected_analysts, memory_node=self._memory_step,
+            risk_manager=create_risk_manager_node(risk_limits))
         self.graph = self.workflow.compile()
         self._checkpointer_ctx = None
         self._resuming = False

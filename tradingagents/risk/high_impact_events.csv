@@ -1,0 +1,6 @@
+# High-impact US news the risk manager keeps clear of (FOMC decisions, CPI, payrolls, and so on).
+# One event per line: start time in UTC (ISO 8601), then a name. Lines starting with # are ignored.
+# This file is EMPTY on purpose: no event dates are shipped, so the news rule does nothing until you add
+# the dates you trust. Example row (not a real event):
+#   2030-01-01T19:00:00Z,Example rate decision
+start_utc,name

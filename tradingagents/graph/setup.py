@@ -107,7 +107,8 @@ class GraphSetup:
         self.max_tool_rounds = max_tool_rounds
 
     def setup_graph(
-        self, selected_analysts=("market", "social", "news", "fundamentals"), memory_node=None
+        self, selected_analysts=("market", "social", "news", "fundamentals"), memory_node=None,
+        risk_manager=None,
     ):
         """Set up and compile the agent workflow graph.
 
@@ -119,6 +120,8 @@ class GraphSetup:
                 - "fundamentals": Fundamentals analyst
             memory_node: Node that settles past decisions and returns the run's
                 ``past_context``. It runs alongside the analysts.
+            risk_manager: Plain-code risk manager that runs after the Portfolio Manager
+                and rules on its trade proposal. Without it the run ends at the Portfolio Manager.
         """
         plan = build_analyst_execution_plan(selected_analysts)
 
@@ -182,6 +185,11 @@ class GraphSetup:
                 RISK_ANALYSIS_PATH_MAP,
             )
 
-        workflow.add_edge("Portfolio Manager", END)
+        if risk_manager is not None:
+            workflow.add_node("Risk Manager", risk_manager)
+            workflow.add_edge("Portfolio Manager", "Risk Manager")
+            workflow.add_edge("Risk Manager", END)
+        else:
+            workflow.add_edge("Portfolio Manager", END)
 
         return workflow
