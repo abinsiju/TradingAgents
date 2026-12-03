@@ -290,7 +290,7 @@ edge or conditional edge.
 | Macro agent | **Partly** | The News Analyst already has `get_macro_indicators` (FRED, `FRED_API_KEY` needed), `get_global_news` and `get_prediction_markets`, so macro is a side duty of the news report. No dedicated macro report, no real-yield alias (a raw series ID such as `DFII10` works, because unknown names pass through as FRED IDs). | New entry in `ANALYST_NODE_SPECS` (`graph/analyst_execution.py`) plus a factory in `agents/analysts/`, a `macro_report` key in `AgentState` and `create_initial_state`, and a mention in the Bull, Bear, risk and Trader prompts, which name the four reports explicitly. Also `cli/models.py` (`AnalystType`), `reporting.py` and `report_html.py`. |
 | Track-record weighting | **Partly** | The memory log stores each decision's rating and, once settled, raw return, alpha and holding window; the Reflector writes a lesson. Only the Portfolio Manager reads lessons, as free text. `backtest.summarize()` scores hit rate and mean alpha **per final rating**, not per agent. Analyst reports carry no structured stance, so per-agent attribution is not recorded. | Record each agent's stance at `record_decision()` (`graph/trading_graph.py`) into the log (`memory/log.py`); score it in `memory/settlement.py`; feed weights into the Research Manager and Portfolio Manager prompts or into plain-code aggregation. Needs structured stance output from analysts (they are free text today). |
 | Leaderboard and benching | **New** | Analyst selection exists (`selected_analysts`), so benching an analyst is mechanically possible. Debaters, managers and Trader are fixed in the graph and cannot be benched without graph changes. No per-agent scoring anywhere. | A per-agent score table built from the weighting data above (`backtest.py` `summarize()` is the natural home), a rule that turns scores into a bench list, and `setup_graph(selected_analysts=...)` consuming it. Needs enough settled decisions per agent to mean anything. |
-| Plain-code risk manager | **New** | No deterministic risk code. Stop loss and sizing are LLM-written optional fields in `TraderProposal`; `portfolio.py` is text for prompts; ATR is available to the Market Analyst but nothing computes a stop from it. | New **non-LLM** node after `Portfolio Manager` (or between `Trader` and the risk debate) that takes the proposal plus portfolio and price data and applies hard limits: per-trade risk %, ATR-based stop, max position, exposure and drawdown caps, with veto or clip. It writes the approved or rejected proposal to state. |
+| Plain-code risk manager | **Implemented** (see section 12.1) | No deterministic risk code. Stop loss and sizing are LLM-written optional fields in `TraderProposal`; `portfolio.py` is text for prompts; ATR is available to the Market Analyst but nothing computes a stop from it. | New **non-LLM** node after `Portfolio Manager` (or between `Trader` and the risk debate) that takes the proposal plus portfolio and price data and applies hard limits: per-trade risk %, ATR-based stop, max position, exposure and drawdown caps, with veto or clip. It writes the approved or rejected proposal to state. |
 
 **The LLM risk debaters do not replace a plain-code risk manager.** The Aggressive, Conservative and Neutral analysts
 produce opinions as prose, they are told to argue a stance, they cannot be guaranteed to apply a limit, and the
@@ -350,10 +350,10 @@ restates it.
 | Direction | Trader action Buy / Hold / Sell (`TraderAction`); PM rating on 5 tiers | The two can disagree and nothing reconciles them. Sell does not say exit-long versus open-short. Hold does not say flat versus keep the position. No mapping from Overweight/Underweight to a size change. |
 | Entry | `entry_price`, optional float | Can be omitted. No order type (market, limit, stop), no validity or time in force, no check against the latest price. |
 | Stop loss | `stop_loss`, optional float | Can be omitted. Not validated to be on the correct side of entry, not tied to ATR or support, not checked for distance. |
-| Take profit | **No field.** The PM has `price_target` and `time_horizon` (optional) | Needs a target on the proposal, risk/reward calculation and a minimum ratio. |
+| Take profit | **Done** (12.1): `take_profit` on `TradeProposal` | Reward-to-risk of at least 1.5 enforced by the risk manager. |
 | Position size | `position_sizing`, free-text string | Needs a number: units or contracts, derived from account equity, risk per trade and stop distance. `portfolio.py` carries cash and holdings but not equity, margin, leverage or risk limits. |
 | Final authority | PM decides the rating | The executable proposal must come from, or be checked against, the PM's decision, after the risk debate. Today it is the opposite order. |
-| Risk gate | none | The plain-code risk manager (section 10). |
+| Risk gate | **Done** (12.1) | Plain-code risk manager rules on every proposal. |
 | Instrument rules | none | Contract multiplier, tick size, lot size, currency, roll, session hours (section 11, item 5). |
 | Staleness | none | Entry and stop levels are from the analysis date; a proposal needs a price check and expiry. |
 | Paper execution | none; no broker code exists | A paper-trading ledger or paper broker adapter that records fills, P&L and exits. Live endpoints are forbidden by `CLAUDE.md`. |
@@ -362,6 +362,35 @@ restates it.
 Smallest useful change, once approved: one new Pydantic `TradeProposal` (direction, entry, stop, take profit, size,
 rationale, expiry) produced after the Portfolio Manager, validated and sized by plain code, never written by the LLM
 alone.
+
+### 12.1 Implemented: TradeProposal and the plain-code risk manager
+
+- **TradeProposal** (`agents/schemas.py`): ticker, direction (long / short / flat), entry, stop_loss, take_profit,
+  risk_percent, rationale, valid_until. The Portfolio Manager now produces it in the same structured call as its
+  rating, after the risk debate, with the Trader's proposal in its prompt. It is the single source of truth.
+- **Validation** (`trade.py`, no LLM): prices positive and finite; long needs stop < entry < take-profit and short the
+  reverse; risk_percent positive; valid_until a date within 30 days after the analysis date; direction must agree with
+  the rating (a Hold allows no new trade). The run's ticker overrides whatever the model wrote. Anything invalid
+  becomes flat, with the reasons logged and kept in `trade_notes`.
+- **Failure handling:** a failed structured call is retried once, then the rating falls back to free text and the
+  trade to flat.
+- **Risk manager** (`risk/`, no LLM): a graph node after the Portfolio Manager. Output is `risk_decision` in state and
+  one JSON line per decision in `<risk_dir>/decisions.jsonl` (default `~/.tradingagents/risk/`).
+  Statuses: approve, shrink, reject, no_trade (flat). It fails closed: missing ATR or price, an unreadable ledger or
+  calendar, or any exception rejects the trade.
+- **Limits** all live in `tradingagents/risk/risk_limits.toml` (copy it and set `TRADINGAGENTS_RISK_LIMITS` or the
+  `risk_limits_path` config key): equity 10,000; max 1% risk per trade; stop at least 1 ATR; reward-to-risk at least
+  1.5; daily 2% and weekly 5% realized-loss caps; 50% notional cap per correlated group (gold/silver, Nasdaq/tech);
+  30-minute news blackout; kill switch.
+- **Additions beyond the list you gave:** no leverage (a position never exceeds the account) and a stale-price check
+  (entry within 2 ATR of the last close), because a tight stop would otherwise size a position larger than the
+  account, and an entry far from the market would pass every other rule.
+- **Not done:** nothing executes trades or records fills, so the ledger (`ledger.json`) only changes when something
+  writes to it (`PaperLedger.record_pnl`, `open_position`). Loss caps count realized P&L only. The news calendar
+  file ships **empty** on purpose (no event dates are invented), so the blackout rule is inert until you fill
+  `tradingagents/risk/high_impact_events.csv`.
+- **Kill switch:** `kill_switch.engaged = true` in the limits file, or a file named `KILL_SWITCH` in the risk
+  directory (`set_kill_switch(limits, True)`).
 
 ## 13. Module map
 
