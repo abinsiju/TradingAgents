@@ -15,7 +15,7 @@ from cli.display import console
 from tradingagents.agents.schemas import TradeProposal
 from tradingagents.dataflows.symbols import safe_ticker_component
 from tradingagents.default_config import DEFAULT_CONFIG
-from tradingagents.paper import PaperExecutor, render
+from tradingagents.paper import PaperExecutor, extract_agent_calls, render, render_track_record, settle_on_close
 from tradingagents.risk import PaperLedger, load_limits
 
 paper_app = typer.Typer(help="Paper trading: simulated fills and exits, no broker.", no_args_is_help=True)
@@ -54,7 +54,7 @@ def submit(
     try:
         order = _executor(limits, ledger).submit(
             proposal, decision, run_id=f"{log['company_of_interest']}:{date_}", trade_date=date_,
-            order_type=order_type, links={"state_log": str(path), "risk_decision_log": str(limits.decision_log_path)})
+            order_type=order_type, agent_calls=extract_agent_calls(log), links={"state_log": str(path), "risk_decision_log": str(limits.decision_log_path)})
     except ValueError as exc:
         console.print(f"[yellow]Not submitted: {exc}[/yellow]")
         raise typer.Exit(code=1) from None
@@ -69,7 +69,7 @@ def update(as_of: str = typer.Option(None, "--as-of", help="Process bars up to t
     """Fill pending orders and move every open position over the new bars."""
     limits = _limits()
     ledger = PaperLedger.load(limits.ledger_path)
-    report = _executor(limits, ledger).update(date.fromisoformat(as_of) if as_of else None)
+    report = _executor(limits, ledger, on_close=settle_on_close).update(date.fromisoformat(as_of) if as_of else None)
     ledger.save()
     console.print(f"filled {report.filled or 'none'}, closed {report.closed or 'none'}, expired {report.expired or 'none'}")
     console.print(f"open {report.open or 'none'}, pending {report.pending or 'none'}")
@@ -83,3 +83,6 @@ def account():
     limits = _limits()
     ledger = PaperLedger.load(limits.ledger_path)
     console.print(render(ledger, limits), markup=False, highlight=False)
+    record = render_track_record(ledger)
+    if record:
+        console.print("\n" + record, markup=False, highlight=False)

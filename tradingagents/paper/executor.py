@@ -65,6 +65,7 @@ class PaperExecutor:
         trade_date: str,
         order_type: str = "limit",
         links: dict | None = None,
+        agent_calls: list[dict] | None = None,
     ) -> dict:
         """Queue an approved or shrunk proposal as a paper order. Anything else raises."""
         info = _decision_dict(decision)
@@ -90,7 +91,7 @@ class PaperExecutor:
             "after_date": trade_date, "valid_until": proposal.valid_until,
             "risk_decision": {k: info.get(k) for k in ("status", "units", "risk_amount", "risk_pct", "evaluated_at",
                                                        "reasons", "adjustments")},
-            "links": links or {},
+            "links": links or {}, "agent_calls": agent_calls or [],
         }
         self.ledger.orders.append(order)
         return order
@@ -165,7 +166,8 @@ class PaperExecutor:
             "take_profit": order["take_profit"], "notional": units * price,
             "opened_at": bar.date.isoformat(), "entry_commission": commission,
             "initial_risk": units * abs(order["entry"] - order["stop_loss"]),
-            "risk_decision": order["risk_decision"], "links": order["links"], "last_bar": bar.date.isoformat(),
+            "risk_decision": order["risk_decision"], "links": order["links"],
+            "agent_calls": order.get("agent_calls", []), "last_bar": bar.date.isoformat(),
             "mark": bar.close, "mark_date": bar.date.isoformat(),
         }
         self.ledger.orders.remove(order)
