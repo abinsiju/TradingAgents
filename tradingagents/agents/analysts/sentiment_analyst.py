@@ -194,6 +194,9 @@ Fill the following fields:
 - **overall_band**: Exactly one of Bullish / Mildly Bullish / Neutral / Mixed / Mildly Bearish / Bearish. Use Mixed when sources point in clearly different directions; Neutral only when all sources are genuinely silent.
 - **overall_score**: A number from 0 (maximally bearish) to 10 (maximally bullish); 5 is neutral. Keep it consistent with overall_band.
 - **confidence**: low / medium / high, based on data quality and sample size.
+- **stance_direction** and **stance_confidence**: bullish / bearish / neutral for the instrument's price over the next few weeks, and 1 (a guess) to 5 (near certain). These are scored against what the price does, so commit; neutral means no edge.
 - **narrative**: Full source-by-source breakdown, divergences, dominant narrative themes, catalysts and risks, and a markdown summary table of key sentiment signals (direction, source, supporting evidence).
+
+If you are not filling these fields but writing the report as plain text, end it with one last line in exactly this form: STANCE: direction=<bullish|bearish|neutral>; confidence=<1-5>
 
 {get_language_instruction()}"""

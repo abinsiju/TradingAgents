@@ -64,6 +64,8 @@ Write these sections, in this order, starting with the recommendation on its own
             "bull_history": investment_debate_state.get("bull_history", ""),
             "current_response": investment_plan,
             "count": investment_debate_state["count"],
+            "bull_probability": investment_debate_state.get("bull_probability"),
+            "bear_probability": investment_debate_state.get("bear_probability"),
         }
 
         return {

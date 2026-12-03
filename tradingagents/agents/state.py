@@ -15,6 +15,8 @@ class InvestDebateState(TypedDict):
     history: Annotated[str, "Conversation history"]
     current_response: Annotated[str, "Latest response"]
     count: Annotated[int, "Length of the current conversation"]
+    bull_probability: Annotated[float | None, "Bull's latest 0-100 probability that the bull side is right"]
+    bear_probability: Annotated[float | None, "Bear's latest 0-100 probability that the bear side is right"]
 
 
 # Risk management team state

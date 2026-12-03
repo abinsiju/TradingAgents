@@ -458,6 +458,8 @@ class TradingAgentsGraph:
                 "current_response": final_state["investment_debate_state"][
                     "current_response"
                 ],
+                "bull_probability": final_state["investment_debate_state"].get("bull_probability"),
+                "bear_probability": final_state["investment_debate_state"].get("bear_probability"),
             },
             "trader_investment_plan": final_state["trader_investment_plan"],
             "risk_debate_state": {

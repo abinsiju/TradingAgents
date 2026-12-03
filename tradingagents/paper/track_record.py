@@ -1,12 +1,18 @@
 """Each agent's call from a run, settled against the paper trade that run produced.
 
-When a position closes, every agent that made a directional call in that run gets a row: was its direction right
-about the move from entry to exit, and what R-multiple would following it have made. These rows are the data a
-leaderboard will be built from.
+When a position closes, every agent that made a call in that run gets a row. There are two kinds of call:
 
-Only agents that make a structured call are scored. The Market, News and Fundamentals analysts write free text with
-no stance, so they get an unscored row, and the Bull, Bear and three risk debaters argue assigned sides, so they
-make no call of their own. Reading a stance out of their prose would need a model, or a guess.
+* A direction (long, short or flat) with an optional 1-5 confidence: the analysts' STANCE line, the Research Manager's
+  recommendation, the Trader's action, the Portfolio Manager's rating and trade. It is scored right or wrong against
+  the entry-to-exit move, and given the R of taking its side.
+* A probability that an event happens: the Bull's chance that the price rises and the Bear's chance that it falls
+  (their "my side is right"), and, once it exists, the Devil's Advocate's chance that the trade loses. It is scored
+  with a Brier score, (probability - outcome) squared, so being confidently wrong costs more than being cautious.
+  A coin-flip forecast scores 0.25; lower is better.
+
+Nothing here calls a model. The stance and probability lines are written by the agents in the same call as their
+prose and read back by regular expression (``agents/stance.py``). A call with no readable line is recorded and left
+unscored.
 """
 
 from __future__ import annotations
@@ -14,13 +20,21 @@ from __future__ import annotations
 import re
 from collections import OrderedDict
 
+from tradingagents.agents.stance import parse_stance
+
 LONG, SHORT, FLAT = "long", "short", "flat"
+
+# Events a probability can be about, and how a closed trade settles each.
+MARKET_UP, MARKET_DOWN, TRADE_LOSES = "market_up", "market_down", "trade_loses"
 
 _RATING_DIRECTION = {"buy": LONG, "overweight": LONG, "hold": FLAT, "underweight": SHORT, "sell": SHORT}
 _SENTIMENT_DIRECTION = {"bullish": LONG, "mildly bullish": LONG, "neutral": FLAT, "mixed": FLAT,
                         "mildly bearish": SHORT, "bearish": SHORT}
+_STANCE_DIRECTION = {"bullish": LONG, "bearish": SHORT, "neutral": FLAT}
 
-UNSCORED_ANALYSTS = ("Market Analyst", "News Analyst", "Fundamentals Analyst")
+# (state key, agent) for the four analysts, each ending its report with a STANCE line.
+ANALYST_REPORTS = (("market_report", "Market Analyst"), ("sentiment_report", "Sentiment Analyst"),
+                   ("news_report", "News Analyst"), ("fundamentals_report", "Fundamentals Analyst"))
 
 
 def _labelled(text: str | None, label: str) -> str | None:
@@ -29,25 +43,51 @@ def _labelled(text: str | None, label: str) -> str | None:
 
 
 def extract_agent_calls(state: dict) -> list[dict]:
-    """The structured calls in a run's state (or its saved state log), one dict per agent."""
+    """The calls in a run's state (or its saved state log), one dict per agent."""
     calls = []
 
-    def add(agent: str, direction: str | None, raw: str | None) -> None:
-        calls.append({"agent": agent, "call": direction, "raw": raw})
+    def direction_call(agent, direction, raw, confidence=None):
+        calls.append({"agent": agent, "call": direction, "raw": raw, "confidence": confidence})
 
-    sentiment = _labelled(state.get("sentiment_report"), "Overall Sentiment:")
-    add("Sentiment Analyst", _SENTIMENT_DIRECTION.get((sentiment or "").lower()), sentiment)
+    def probability_call(agent, percent, event):
+        calls.append({"agent": agent, "call": None, "event": event,
+                      "probability": None if percent is None else float(percent) / 100,
+                      "raw": None if percent is None else f"{percent:g}%"})
+
+    for key, agent in ANALYST_REPORTS:
+        stance = parse_stance(state.get(key))
+        if stance:
+            direction_call(agent, _STANCE_DIRECTION[stance[0]], f"{stance[0]} ({stance[1]}/5)", stance[1])
+        elif agent == "Sentiment Analyst":      # a log from before the STANCE line: use the band
+            band = _labelled(state.get(key), "Overall Sentiment:")
+            direction_call(agent, _SENTIMENT_DIRECTION.get((band or "").lower()), band)
+        else:
+            direction_call(agent, None, "no STANCE line in the report")
+
+    debate = state.get("investment_debate_state") or {}
+    probability_call("Bull Researcher", debate.get("bull_probability"), MARKET_UP)
+    probability_call("Bear Researcher", debate.get("bear_probability"), MARKET_DOWN)
+
     plan = _labelled(state.get("investment_plan"), "Recommendation")
-    add("Research Manager", _RATING_DIRECTION.get((plan or "").lower()), plan)
+    direction_call("Research Manager", _RATING_DIRECTION.get((plan or "").lower()), plan)
     action = _labelled(state.get("trader_investment_plan"), "Action")
-    add("Trader", _RATING_DIRECTION.get((action or "").lower()), action)
+    direction_call("Trader", _RATING_DIRECTION.get((action or "").lower()), action)
     rating = state.get("final_rating")
-    add("Portfolio Manager", _RATING_DIRECTION.get((rating or "").lower()), rating)
+    direction_call("Portfolio Manager", _RATING_DIRECTION.get((rating or "").lower()), rating)
     trade = (state.get("trade_proposal") or {}).get("direction")
-    add("Portfolio Manager (trade)", trade if trade in (LONG, SHORT, FLAT) else None, trade)
-    for agent in UNSCORED_ANALYSTS:
-        add(agent, None, "free-text report, no structured call")
+    direction_call("Portfolio Manager (trade)", trade if trade in (LONG, SHORT, FLAT) else None, trade)
     return calls
+
+
+def _outcome(event: str | None, trade: dict) -> int | None:
+    """1 if ``event`` happened over the life of ``trade``, 0 if not, None if it cannot be told."""
+    if event == MARKET_UP:
+        return None if trade["move"] == "flat" else int(trade["move"] == "up")
+    if event == MARKET_DOWN:
+        return None if trade["move"] == "flat" else int(trade["move"] == "down")
+    if event == TRADE_LOSES:
+        return int(trade["pnl"] < 0)
+    return None
 
 
 def settle_on_close(ledger, trade: dict) -> None:
@@ -56,33 +96,52 @@ def settle_on_close(ledger, trade: dict) -> None:
     for call in trade.get("agent_calls") or []:
         if (trade["id"], call["agent"]) in done:
             continue
-        direction = call.get("call")
-        scored = direction in (LONG, SHORT) and trade["move"] in ("up", "down")
-        correct = (direction == LONG) == (trade["move"] == "up") if scored else None
-        # Following the call means taking its side of the same trade: the same R if it agreed with the trade,
-        # the mirror of it if it disagreed. Gross of costs.
-        r = (1 if direction == trade["direction"] else -1) * trade["gross_r"] if scored else None
-        ledger.track_record.append({
+        row = {
             "run_id": trade["run_id"], "position_id": trade["id"], "ticker": trade["ticker"],
-            "agent": call["agent"], "call": direction, "raw": call.get("raw"),
+            "agent": call["agent"], "call": call.get("call"), "raw": call.get("raw"),
+            "confidence": call.get("confidence"), "event": call.get("event"),
+            "probability": call.get("probability"), "outcome": None, "brier": None,
             "trade_direction": trade["direction"], "move": trade["move"], "exit_reason": trade["exit_reason"],
-            "closed_at": trade["closed_at"], "trade_r": trade["r_multiple"], "correct": correct, "r_multiple": r,
-        })
+            "closed_at": trade["closed_at"], "trade_r": trade["r_multiple"], "correct": None, "r_multiple": None,
+        }
+        direction = call.get("call")
+        if direction in (LONG, SHORT) and trade["move"] in ("up", "down"):
+            row["correct"] = (direction == LONG) == (trade["move"] == "up")
+            # Following the call means taking its side of the same trade: the same R if it agreed with the
+            # trade, the mirror of it if it disagreed. Gross of costs.
+            row["r_multiple"] = (1 if direction == trade["direction"] else -1) * trade["gross_r"]
+        probability = call.get("probability")
+        if probability is not None:
+            outcome = _outcome(call.get("event"), trade)
+            if outcome is not None:
+                row["outcome"], row["correct"] = outcome, bool(outcome)
+                row["brier"] = (probability - outcome) ** 2
+        ledger.track_record.append(row)
 
 
 def agent_stats(ledger) -> OrderedDict:
-    """Per agent: calls, scored calls, right calls, hit rate, mean and total R. The leaderboard's raw data."""
+    """Per agent: calls, scored calls, right calls, hit rate, mean and total R, and mean Brier score.
+
+    The leaderboard's raw data. A direction caller has R and a hit rate; a probability caller has a Brier score.
+    """
     stats: OrderedDict = OrderedDict()
     for row in ledger.track_record:
-        s = stats.setdefault(row["agent"], {"calls": 0, "scored": 0, "right": 0, "total_r": 0.0})
+        s = stats.setdefault(row["agent"], {"calls": 0, "scored": 0, "right": 0, "r_n": 0, "total_r": 0.0,
+                                            "brier_n": 0, "total_brier": 0.0})
         s["calls"] += 1
         if row["correct"] is not None:
             s["scored"] += 1
             s["right"] += bool(row["correct"])
+        if row.get("r_multiple") is not None:
+            s["r_n"] += 1
             s["total_r"] += row["r_multiple"]
+        if row.get("brier") is not None:
+            s["brier_n"] += 1
+            s["total_brier"] += row["brier"]
     for s in stats.values():
         s["hit_rate"] = s["right"] / s["scored"] if s["scored"] else None
-        s["mean_r"] = s["total_r"] / s["scored"] if s["scored"] else None
+        s["mean_r"] = s["total_r"] / s["r_n"] if s["r_n"] else None
+        s["mean_brier"] = s["total_brier"] / s["brier_n"] if s["brier_n"] else None
     return stats
 
 
@@ -90,11 +149,15 @@ def render(ledger) -> str:
     stats = agent_stats(ledger)
     if not stats:
         return ""
-    lines = ["AGENT TRACK RECORD (settled when each trade closes; R is gross of costs)"]
+    lines = ["AGENT TRACK RECORD (settled when each trade closes; R is gross of costs; Brier 0.25 = coin flip, lower is better)"]
     for agent, s in stats.items():
-        if s["scored"]:
-            lines.append(f"  {agent:<27} scored {s['scored']}/{s['calls']}  right {s['right']} "
-                         f"({s['hit_rate']:.0%})  mean R {s['mean_r']:+.2f}  total R {s['total_r']:+.2f}")
-        else:
-            lines.append(f"  {agent:<27} scored 0/{s['calls']}  (no directional call to score)")
+        if not s["scored"]:
+            lines.append(f"  {agent:<27} scored 0/{s['calls']}  (no readable call to score)")
+            continue
+        text = f"  {agent:<27} scored {s['scored']}/{s['calls']}  right {s['right']} ({s['hit_rate']:.0%})"
+        if s["mean_r"] is not None:
+            text += f"  mean R {s['mean_r']:+.2f}  total R {s['total_r']:+.2f}"
+        if s["mean_brier"] is not None:
+            text += f"  mean Brier {s['mean_brier']:.3f}"
+        lines.append(text)
     return "\n".join(lines)

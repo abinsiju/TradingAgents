@@ -43,6 +43,8 @@ class Propagator:
                     "history": "",
                     "current_response": "",
                     "count": 0,
+                    "bull_probability": None,
+                    "bear_probability": None,
                 }
             ),
             "risk_debate_state": RiskDebateState(

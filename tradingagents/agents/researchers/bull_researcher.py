@@ -4,6 +4,11 @@ from tradingagents.agents.context import (
     opponent_argument_or_opening,
     report_or_absent,
 )
+from tradingagents.agents.stance import (
+    PROBABILITY_INSTRUCTION,
+    parse_probability,
+    strip_probability,
+)
 
 
 def create_bull_researcher(llm):
@@ -46,11 +51,13 @@ Latest world affairs news: {news_report}
 Conversation history of the debate: {history}
 Last bear argument: {current_response}
 Use this information to deliver a compelling bull argument, refute the bear's concerns, and engage in a dynamic debate that demonstrates the strengths of the bull position.
-""" + get_language_instruction()
+""" + get_language_instruction() + PROBABILITY_INSTRUCTION
 
         response = llm.invoke(prompt)
 
-        argument = f"Bull Analyst: {response.content}"
+        # The probability is read for scoring and kept out of the argument the other side answers.
+        probability = parse_probability(response.content)
+        argument = f"Bull Analyst: {strip_probability(response.content)}"
 
         new_investment_debate_state = {
             "history": history + "\n" + argument,
@@ -58,6 +65,9 @@ Use this information to deliver a compelling bull argument, refute the bear's co
             "bear_history": investment_debate_state.get("bear_history", ""),
             "current_response": argument,
             "count": investment_debate_state["count"] + 1,
+            "bull_probability": (probability if probability is not None
+                                  else investment_debate_state.get("bull_probability")),
+            "bear_probability": investment_debate_state.get("bear_probability"),
         }
 
         return {"investment_debate_state": new_investment_debate_state}

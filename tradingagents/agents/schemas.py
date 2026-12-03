@@ -424,6 +424,18 @@ class SentimentReport(BaseModel):
             "'high' when all three sources returned substantive data."
         ),
     )
+    stance_direction: Literal["bullish", "bearish", "neutral"] | None = Field(
+        default=None,
+        description=(
+            "Your call on the instrument's price over the next few weeks: bullish, bearish or neutral. "
+            "This is scored against what the price does, so commit; use neutral only for no edge. "
+            "Left out, it is taken from overall_band."
+        ),
+    )
+    stance_confidence: int | None = Field(
+        default=None, ge=1, le=5,
+        description="How sure you are of stance_direction, 1 (a guess) to 5 (near certain). Left out, it follows confidence.",
+    )
     narrative: str = Field(
         description=(
             "Full sentiment report covering, in order: "
@@ -440,6 +452,14 @@ class SentimentReport(BaseModel):
     )
 
 
+_BAND_STANCE = {
+    SentimentBand.BULLISH: "bullish", SentimentBand.MILDLY_BULLISH: "bullish",
+    SentimentBand.NEUTRAL: "neutral", SentimentBand.MIXED: "neutral",
+    SentimentBand.MILDLY_BEARISH: "bearish", SentimentBand.BEARISH: "bearish",
+}
+_CONFIDENCE_SCORE = {"low": 2, "medium": 3, "high": 4}
+
+
 def render_sentiment_report(report: SentimentReport) -> str:
     """Render a SentimentReport to the markdown shape the rest of the system expects.
 
@@ -453,4 +473,7 @@ def render_sentiment_report(report: SentimentReport) -> str:
         f"**Confidence:** {report.confidence.capitalize()}",
         "",
         report.narrative,
+        "",
+        f"STANCE: direction={report.stance_direction or _BAND_STANCE[report.overall_band]}; "
+        f"confidence={report.stance_confidence or _CONFIDENCE_SCORE[report.confidence]}",
     ])
