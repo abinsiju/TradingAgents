@@ -39,15 +39,24 @@ NO_EXTERNAL_TOOLS = (
 )
 
 
-def bind_structured(llm: Any, schema: type[T], agent_name: str) -> Any | None:
+def _is_anthropic(llm: Any) -> bool:
+    return getattr(llm, "_llm_type", "") == "anthropic-chat"
+
+
+def bind_structured(llm: Any, schema: type[T], agent_name: str, method: str | None = None) -> Any | None:
     """Return ``llm.with_structured_output(schema)`` or ``None`` if unsupported.
 
-    Logs a warning when the binding fails so the user understands the agent
-    will use free-text generation for every call instead of one-shot fallback.
+    ``method="json_schema"`` asks an Anthropic model for Claude's dedicated structured-output feature instead of
+    forced tool calling, which models such as Claude Sonnet 5.5 do not support (the call then fails whenever the
+    model answers without calling the tool). Other providers ignore ``method`` and keep their default. Logs a
+    warning when the binding fails so the user understands the agent will use free-text generation for every
+    call instead of one-shot fallback.
     """
     try:
+        if method and _is_anthropic(llm):
+            return llm.with_structured_output(schema, method=method)
         return llm.with_structured_output(schema)
-    except (NotImplementedError, AttributeError) as exc:
+    except (NotImplementedError, AttributeError, TypeError) as exc:
         logger.warning(
             "%s: provider does not support with_structured_output (%s); "
             "falling back to free-text generation",
