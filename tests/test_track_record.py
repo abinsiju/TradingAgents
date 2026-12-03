@@ -272,3 +272,54 @@ class TestBrierScoring:
         assert stats["Bull"]["mean_r"] is None and stats["Bull"]["right"] == 1
         text = render_track_record(ledger)
         assert "mean Brier 0.340" in text and "Brier 0.25 = coin flip" in text
+
+
+def risk_trade(trader_call, direction="long", **kw):
+    calls = [{"agent": "Trader", "call": trader_call, "raw": "x"},
+             {"agent": "Aggressive Analyst", "call": None, "event": "trade_loses", "probability": 0.2,
+              "raw": "20%", "matches_trader": True},
+             {"agent": "Devil", "call": None, "event": "trade_loses", "probability": 0.3, "raw": "30%"}]
+    return trade(direction, "up" if direction == "long" else "down", 2.0, pnl=190.0, agent_calls=calls, **kw)
+
+
+@pytest.mark.unit
+class TestRiskDebatersNeedTheSameTrade:
+    def test_they_are_scored_when_the_executed_trade_matches_the_traders_proposal(self):
+        row = settled(risk_trade("long", "long"))["Aggressive Analyst"]
+        assert row["brier"] == pytest.approx(0.04) and row["unscored_reason"] is None
+
+    def test_they_are_scored_for_a_matching_short_too(self):
+        row = settled(risk_trade("short", "short"))["Aggressive Analyst"]
+        assert row["brier"] is not None
+
+    @pytest.mark.parametrize("trader, executed", [("short", "long"), ("long", "short"), ("flat", "long"),
+                                                  ("flat", "short")])
+    def test_they_are_unscored_when_the_trade_differs_from_the_traders_proposal(self, trader, executed):
+        row = settled(risk_trade(trader, executed))["Aggressive Analyst"]
+        assert row["brier"] is None and row["correct"] is None and row["outcome"] is None
+        assert f"Trader proposed {trader} but the executed trade is {executed}" in row["unscored_reason"]
+        assert row["probability"] == 0.2                       # still recorded
+
+    def test_an_unreadable_trader_call_cannot_be_matched(self):
+        row = settled(risk_trade(None, "long"))["Aggressive Analyst"]
+        assert row["brier"] is None and "unreadable" in row["unscored_reason"]
+
+    def test_the_reason_is_logged(self, caplog):
+        with caplog.at_level("INFO", logger="tradingagents.paper.track_record"):
+            settled(risk_trade("short", "long"))
+        assert "Aggressive Analyst" in caplog.text and "left unscored" in caplog.text
+        assert "different trade" in caplog.text
+
+    def test_other_probability_callers_are_not_held_to_the_match(self):
+        row = settled(risk_trade("short", "long"))["Devil"]
+        assert row["brier"] is not None and row["unscored_reason"] is None
+
+    def test_the_report_says_why_they_are_unscored(self):
+        ledger = PaperLedger()
+        settle_on_close(ledger, risk_trade("short", "long"))
+        text = render_track_record(ledger)
+        assert "Aggressive Analyst" in text and "the trade differs from the Trader's proposal" in text
+
+    def test_extraction_marks_exactly_the_three_risk_debaters(self):
+        marked = {c["agent"] for c in extract_agent_calls(STATE) if c.get("matches_trader")}
+        assert marked == {"Aggressive Analyst", "Conservative Analyst", "Neutral Analyst"}

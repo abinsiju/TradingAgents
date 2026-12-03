@@ -429,7 +429,9 @@ Simulated and internal: no broker connection. Code in `tradingagents/paper/`, co
     or falls, over the life of the trade); the Aggressive, Conservative and Neutral risk debaters each end with
     `PROBABILITY: 0-100` that the trade loses (net P&L below zero), whichever side they argued. The line is kept out of
     the argument the others answer. The same `trade_loses` event is ready for the Devil's Advocate. The risk debaters
-    assess the Trader's proposal while the executed trade is the Portfolio Manager's, so the two can differ. A call
+    assess the Trader's proposal while the executed trade is the Portfolio Manager's, so they are scored only when
+    the executed trade has the Trader's direction; otherwise the row is kept with its probability, left unscored, and
+    the reason (`unscored_reason`) is logged. A call
     with no readable line is recorded and left unscored. `agent_stats()` gives hits, mean R and mean Brier per agent: the leaderboard's data.
 - **Limits of the simulation:** daily bars only, so intraday order is guessed (pessimistically). No partial fills,
   no overnight financing, no dividends, and futures contract specifications are not modelled.

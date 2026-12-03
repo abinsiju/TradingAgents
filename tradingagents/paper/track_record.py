@@ -18,10 +18,13 @@ unscored.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections import OrderedDict
 
 from tradingagents.agents.stance import parse_stance
+
+logger = logging.getLogger(__name__)
 
 LONG, SHORT, FLAT = "long", "short", "flat"
 
@@ -50,8 +53,8 @@ def extract_agent_calls(state: dict) -> list[dict]:
     def direction_call(agent, direction, raw, confidence=None):
         calls.append({"agent": agent, "call": direction, "raw": raw, "confidence": confidence})
 
-    def probability_call(agent, percent, event):
-        calls.append({"agent": agent, "call": None, "event": event,
+    def probability_call(agent, percent, event, matches_trader=False):
+        calls.append({"agent": agent, "call": None, "event": event, "matches_trader": matches_trader,
                       "probability": None if percent is None else float(percent) / 100,
                       "raw": None if percent is None else f"{percent:g}%"})
 
@@ -72,7 +75,7 @@ def extract_agent_calls(state: dict) -> list[dict]:
     risk = state.get("risk_debate_state") or {}
     for key, agent in (("aggressive", "Aggressive Analyst"), ("conservative", "Conservative Analyst"),
                        ("neutral", "Neutral Analyst")):
-        probability_call(agent, risk.get(f"{key}_probability"), TRADE_LOSES)
+        probability_call(agent, risk.get(f"{key}_probability"), TRADE_LOSES, matches_trader=True)
 
     plan = _labelled(state.get("investment_plan"), "Recommendation")
     direction_call("Research Manager", _RATING_DIRECTION.get((plan or "").lower()), plan)
@@ -96,6 +99,20 @@ def _outcome(event: str | None, trade: dict) -> int | None:
     return None
 
 
+def _trader_mismatch(call: dict, trade: dict) -> str | None:
+    """Why a risk debater's probability cannot be scored against ``trade``, or None if it can."""
+    if not call.get("matches_trader") or call.get("probability") is None:
+        return None
+    traders = [c.get("call") for c in trade.get("agent_calls") or [] if c["agent"] == "Trader"]
+    proposed = traders[0] if traders else None
+    if proposed not in (LONG, SHORT, FLAT):
+        return "the Trader's direction is unreadable, so it cannot be matched to the executed trade"
+    if proposed != trade["direction"]:
+        return (f"the Trader proposed {proposed} but the executed trade is {trade['direction']}: "
+                "the probability was about a different trade")
+    return None
+
+
 def settle_on_close(ledger, trade: dict) -> None:
     """Append one track-record row per agent call in ``trade``'s run. Safe to call twice."""
     done = {(r["position_id"], r["agent"]) for r in ledger.track_record}
@@ -109,6 +126,7 @@ def settle_on_close(ledger, trade: dict) -> None:
             "probability": call.get("probability"), "outcome": None, "brier": None,
             "trade_direction": trade["direction"], "move": trade["move"], "exit_reason": trade["exit_reason"],
             "closed_at": trade["closed_at"], "trade_r": trade["r_multiple"], "correct": None, "r_multiple": None,
+            "unscored_reason": None,
         }
         direction = call.get("call")
         if direction in (LONG, SHORT) and trade["move"] in ("up", "down"):
@@ -117,7 +135,13 @@ def settle_on_close(ledger, trade: dict) -> None:
             # trade, the mirror of it if it disagreed. Gross of costs.
             row["r_multiple"] = (1 if direction == trade["direction"] else -1) * trade["gross_r"]
         probability = call.get("probability")
-        if probability is not None:
+        # The risk debaters weigh the Trader's proposal. They are scored on the executed trade only when it
+        # has the Trader's direction; otherwise their probability was about a different trade.
+        mismatch = _trader_mismatch(call, trade)
+        if mismatch:
+            row["unscored_reason"] = mismatch
+            logger.info("%s on %s left unscored: %s", call["agent"], trade["run_id"], mismatch)
+        elif probability is not None:
             outcome = _outcome(call.get("event"), trade)
             if outcome is not None:
                 row["outcome"], row["correct"] = outcome, bool(outcome)
@@ -158,7 +182,10 @@ def render(ledger) -> str:
     lines = ["AGENT TRACK RECORD (settled when each trade closes; R is gross of costs; Brier 0.25 = coin flip, lower is better)"]
     for agent, s in stats.items():
         if not s["scored"]:
-            lines.append(f"  {agent:<27} scored 0/{s['calls']}  (no readable call to score)")
+            why = sorted({r["unscored_reason"] for r in ledger.track_record
+                          if r["agent"] == agent and r.get("unscored_reason")})
+            note = "the trade differs from the Trader's proposal" if why else "no readable call to score"
+            lines.append(f"  {agent:<27} scored 0/{s['calls']}  ({note})")
             continue
         text = f"  {agent:<27} scored {s['scored']}/{s['calls']}  right {s['right']} ({s['hit_rate']:.0%})"
         if s["mean_r"] is not None:
