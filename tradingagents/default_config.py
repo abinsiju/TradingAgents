@@ -89,9 +89,9 @@ def build_default_config() -> dict:
         # Pending entries are never pruned. None disables rotation entirely.
         "memory_log_max_entries": None,
         # LLM settings
-        "llm_provider": "openai",
-        "deep_think_llm": "gpt-6-sol",
-        "quick_think_llm": "gpt-6-luna",
+        "llm_provider": "anthropic",
+        "deep_think_llm": "claude-sonnet-5-5",
+        "quick_think_llm": "claude-haiku-5-5",
         # When None, each provider's client falls back to its own default endpoint
         # (api.openai.com for OpenAI, generativelanguage.googleapis.com for Gemini, ...).
         # The CLI overrides this per provider when the user picks one. Keeping a

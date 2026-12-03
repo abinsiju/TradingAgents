@@ -196,7 +196,7 @@ def _selections_with_env(monkeypatch, keys=None):
 def test_a_tier_on_another_provider_needs_its_own_model(monkeypatch, capsys):
     """Otherwise the CLI would take the main provider's model for it (#1440)."""
     _selections_with_env(monkeypatch)
-    monkeypatch.setitem(selections.DEFAULT_CONFIG, "deep_think_provider", "anthropic")
+    monkeypatch.setitem(selections.DEFAULT_CONFIG, "deep_think_provider", "openai")
     monkeypatch.delenv("TRADINGAGENTS_DEEP_THINK_LLM", raising=False)
 
     with pytest.raises(typer.Exit):
@@ -207,12 +207,12 @@ def test_a_tier_on_another_provider_needs_its_own_model(monkeypatch, capsys):
 @pytest.mark.unit
 def test_each_tier_provider_s_key_is_checked_before_the_run(monkeypatch):
     checked = _selections_with_env(monkeypatch)
-    monkeypatch.setitem(selections.DEFAULT_CONFIG, "deep_think_provider", "anthropic")
-    monkeypatch.setenv("TRADINGAGENTS_DEEP_THINK_LLM", "claude-opus-5-5")
+    monkeypatch.setitem(selections.DEFAULT_CONFIG, "deep_think_provider", "openai")
+    monkeypatch.setenv("TRADINGAGENTS_DEEP_THINK_LLM", "gpt-6-sol")
 
     selections._prompt_selections({}, FLAGS)
 
-    assert checked == ["openai", "anthropic"]
+    assert checked == ["anthropic", "openai"]
 
 
 def _report_graph(tmp_path):

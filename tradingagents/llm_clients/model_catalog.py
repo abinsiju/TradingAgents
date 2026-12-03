@@ -111,11 +111,14 @@ MODEL_OPTIONS: ProviderModeOptions = {
     },
     "anthropic": {
         "quick": [
+            ("Claude Haiku 5.5 - Fast, routine checks", "claude-haiku-5-5"),
+            ("Claude Sonnet 5.5 - Reasoning and reviews", "claude-sonnet-5-5"),
             ("Claude Sonnet 5 - Best speed and intelligence balance", "claude-sonnet-5"),
             ("Claude Haiku 4.5 - Fastest with near-frontier intelligence", "claude-haiku-4-5"),
             ("Custom model ID", "custom"),
         ],
         "deep": [
+            ("Claude Sonnet 5.5 - Reasoning and reviews", "claude-sonnet-5-5"),
             ("Claude Opus 5.5 - Frontier agentic and enterprise work", "claude-opus-5-5"),
             ("Claude Fable 5.1 - Most capable, demanding long-horizon reasoning", "claude-fable-5-1"),
             ("Claude Sonnet 5 - Near-frontier intelligence at Sonnet cost", "claude-sonnet-5"),
