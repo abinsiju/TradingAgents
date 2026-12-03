@@ -19,7 +19,11 @@ from tradingagents.agents.context import (
 from tradingagents.agents.rating import parse_rating
 from tradingagents.agents.schemas import PortfolioDecision, render_pm_decision
 from tradingagents.agents.structured import NO_EXTERNAL_TOOLS, bind_structured, invoke_structured
-from tradingagents.trade import render_trade_proposal, validate_trade_proposal
+from tradingagents.trade import (
+    phantom_holding_notes,
+    render_trade_proposal,
+    validate_trade_proposal,
+)
 
 
 def create_portfolio_manager(llm):
@@ -82,8 +86,10 @@ Write these sections, in this order, starting with the rating on its own line:
   or flat; Hold: flat). Use absolute prices. A long needs stop_loss < entry < take_profit; a short needs
   take_profit < entry < stop_loss. Use the trade rules above: the stop at least one ATR from entry and the target at least 1.5 times the stop
   distance, at the prices they work out; give risk_percent as a percent of equity (never more than 1); and set
-  valid_until to a date within five days after the analysis date. Choose flat, with no levels, when no
-  trade is warranted, for example when you would only trim an existing holding.
+  valid_until to a date within five days after the analysis date. The portfolio above says what is really
+  held: with no position in this instrument, a Sell or Underweight view is a new short or flat, never "trim
+  an existing holding". Choose flat, with no levels, when no trade is warranted: the evidence is balanced, or no stop
+  and target can satisfy the trade rules. Trimming applies only to a position the portfolio actually shows.
 
 {NO_EXTERNAL_TOOLS}{get_language_instruction()}"""
 
@@ -105,6 +111,7 @@ Write these sections, in this order, starting with the rating on its own line:
             trade, notes = validate_trade_proposal(
                 None, ticker=ticker, trade_date=state.get("trade_date", ""), rating=final_rating,
                 missing_reason=f"{reason}; the trade falls back to flat")
+        notes = [*notes, *phantom_holding_notes(trade, state.get("held_units"))]
         final_trade_decision += "\n\n" + render_trade_proposal(trade, notes)
 
         new_risk_debate_state = {

@@ -65,6 +65,14 @@ class PortfolioContext(BaseModel):
         others = [p for p in self.positions if all(p is not h for h in held)]
         if others:
             lines.append("- Other positions: " + ", ".join(f"{p.ticker.upper()} {p.quantity:,.4g}" for p in others))
+        # What the book means for a rating: a view against a holding you do not have is a short or nothing.
+        if not held:
+            lines.append(
+                f"- You hold none of {symbol}, so there is nothing to trim or reduce. A Sell or Underweight view can "
+                "only be a new short or staying flat; a Buy or Overweight view can only be a new long or staying flat.")
+        elif held[0].quantity > 0:
+            lines.append(f"- You hold {symbol} long. A Sell or Underweight view can mean trimming it; "
+                         "an Overweight view can mean adding to it.")
         return "Portfolio at the analysis date:\n" + "\n".join(lines)
 
     def fingerprint(self) -> str:

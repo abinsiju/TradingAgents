@@ -88,6 +88,9 @@ def build_default_config() -> dict:
         # The plain-code risk manager: its limits file (None: the packaged risk_limits.toml) and
         # the directory holding its ledger, decision log and KILL_SWITCH file.
         "risk_limits_path": None,
+        # Tell the Trader and the Portfolio Manager what the paper account really holds, when no book is given.
+        # A backtest turns this off: today's positions say nothing about a past date.
+        "paper_portfolio_context": True,
         "risk_dir": os.getenv("TRADINGAGENTS_RISK_DIR") or os.path.join(_TRADINGAGENTS_HOME, "risk"),
         # Optional cap on the number of resolved memory log entries. When set,
         # the oldest resolved entries are pruned once this limit is exceeded.

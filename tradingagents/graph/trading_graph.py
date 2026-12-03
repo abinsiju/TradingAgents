@@ -17,6 +17,7 @@ from tradingagents.default_config import DEFAULT_CONFIG
 from tradingagents.llm_clients import create_tier_client, tier_provider
 from tradingagents.memory import TradingMemoryLog, settlement
 from tradingagents.memory.reflection import Reflector
+from tradingagents.paper.portfolio import paper_portfolio
 from tradingagents.reporting import write_report_tree
 from tradingagents.risk import load_limits
 from tradingagents.risk.node import create_risk_manager_node
@@ -307,7 +308,9 @@ class TradingAgentsGraph:
         and loads them alongside the analysts (see ``_memory_step``).
         """
         trade_date = _validate_trade_date(trade_date)
-        return self.propagator.create_initial_state(
+        if portfolio is None:
+            portfolio = self._paper_portfolio()
+        state = self.propagator.create_initial_state(
             company_name,
             trade_date,
             asset_type=asset_type,
@@ -316,6 +319,25 @@ class TradingAgentsGraph:
             trade_rules_context=(trade_rules_for_run(self.risk_limits, company_name, trade_date)
                                  if getattr(self, "risk_limits", None) else ""),
         )
+        # None: no book was given and none could be read, which is not the same as a flat one.
+        state["held_units"] = (None if portfolio is None else
+                               sum(p.quantity for p in portfolio.positions_in(company_name)))
+        return state
+
+    def _paper_portfolio(self):
+        """The paper account's real positions, unless a caller supplied a book or this is a backtest.
+
+        A backtest runs historical dates, and today's paper positions say nothing about what was held then.
+        """
+        config = getattr(self, "config", None) or {}
+        limits = getattr(self, "risk_limits", None)
+        if limits is None or not config.get("paper_portfolio_context", True):
+            return None
+        try:
+            return paper_portfolio(limits)
+        except Exception as exc:  # an unreadable ledger must not stop the run
+            logger.warning("could not read the paper ledger for the portfolio context: %s", exc)
+            return None
 
     def _memory_step(self, state):
         """The graph's Memory Log step, alongside the analysts (#1428): settle every

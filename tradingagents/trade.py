@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from datetime import date, datetime, timedelta
 
 from tradingagents.agents.schemas import PortfolioRating, TradeDirection, TradeProposal
@@ -111,6 +112,27 @@ def validate_trade_proposal(
     reason = "invalid trade proposal made flat: " + "; ".join(problems)
     logger.warning("Trade proposal for %s on %s is flat: %s", ticker, trade_date, reason)
     return flat_proposal(ticker, reason), problems
+
+
+_HOLDING_TALK = re.compile(
+    r"\b(?:trim(?:ming)?|(?:your|existing|current)\s+(?:holding|position|long)s?|reduc(?:e|ing)\s+(?:your\s+)?exposure)\b",
+    re.IGNORECASE)
+
+
+def phantom_holding_notes(proposal: TradeProposal, held_units: float | None) -> list[str]:
+    """A note when a flat trade is explained by a holding the paper account does not have.
+
+    With the book known and empty, a Sell or Underweight view is a new short or flat; "trim an existing
+    holding" invents a position. The trade stays flat (nothing is lost by that), but the note and a warning
+    record that the reasoning was wrong, so it cannot pass as sound.
+    """
+    if held_units is None or held_units != 0 or proposal.direction != TradeDirection.FLAT:
+        return []
+    if not _HOLDING_TALK.search(proposal.rationale or ""):
+        return []
+    note = "the rationale speaks of trimming or an existing holding, but the paper account holds none of this instrument"
+    logger.warning("Trade proposal for %s: %s", proposal.ticker, note)
+    return [note]
 
 
 def render_trade_proposal(proposal: TradeProposal, problems: list[str] | None = None) -> str:
