@@ -8,6 +8,7 @@ from tradingagents.agents.context import (
     get_instrument_context_from_state,
     get_language_instruction,
     get_portfolio_context_from_state,
+    get_trade_rules_from_state,
 )
 from tradingagents.agents.schemas import TraderProposal, render_trader_proposal
 from tradingagents.agents.structured import (
@@ -68,8 +69,10 @@ def create_trader(llm):
                     f"{instrument_context}\n\n"
                     f"{report_section}"
                     f"{portfolio_context}\n\n"
+                    f"{get_trade_rules_from_state(state)}\n\n"
                     f"Proposed Investment Plan:\n{investment_plan}\n\n"
-                    "Make an informed, strategic trading decision.\n\n"
+                    "Make an informed, strategic trading decision. Put the stop and the entry where the trade rules above let "
+                    "them pass.\n\n"
                     "## Output\n\n"
                     "Write these sections, in this order, starting with the action "
                     "on its own line:\n\n"

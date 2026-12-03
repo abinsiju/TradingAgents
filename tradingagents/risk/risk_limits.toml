@@ -13,6 +13,7 @@ min_stop_atr = 1.0            # stop at least this many ATRs from entry
 min_reward_risk = 1.5         # take-profit distance / stop distance
 max_entry_distance_atr = 2.0  # entry no further than this from the last close, in ATRs (stale levels)
 max_position_notional_pct = 100.0  # no leverage: one position never exceeds the account
+allow_shorts = true           # paper shorts, under the same rules with the stop above entry; false rejects them
 
 [execution]                   # paper-fill assumptions, deliberately not flattering; set to your broker's costs
 slippage_bps = 2.0            # market entries fill this many basis points worse than the next open

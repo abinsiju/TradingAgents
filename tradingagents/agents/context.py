@@ -187,6 +187,16 @@ def get_instrument_context_from_state(state: Mapping[str, Any]) -> str:
     )
 
 
+def get_trade_rules_from_state(state: Mapping[str, Any]) -> str:
+    """The trade rules paragraph for the agents that propose trades, or a notice that none was given."""
+    context = state.get("trade_rules_context")
+    if isinstance(context, str) and context.strip():
+        return context
+    return ("Trade rules: not provided this run. Code still rejects a trade whose stop is under one ATR from entry, "
+            "whose reward is under 1.5 times its risk, or that risks more than 1% of equity; prefer flat to a "
+            "trade you cannot place that carefully.")
+
+
 def report_or_absent(text: str, source: str) -> str:
     """An analyst's report, or a marker saying it was never produced.
 

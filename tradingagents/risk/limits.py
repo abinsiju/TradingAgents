@@ -27,6 +27,7 @@ class RiskLimits:
     min_reward_risk: float = 1.5
     max_entry_distance_atr: float = 2.0
     max_position_notional_pct: float = 100.0
+    allow_shorts: bool = True
     slippage_bps: float = 2.0
     commission_per_order: float = 1.0
     commission_per_unit: float = 0.0
@@ -102,6 +103,7 @@ def load_limits(path: str | Path | None = None, risk_dir: str | Path | None = No
         max_position_notional_pct=_positive("per_trade.max_position_notional_pct",
                                             trade.get("max_position_notional_pct",
                                                       defaults.max_position_notional_pct)),
+        allow_shorts=bool(trade.get("allow_shorts", defaults.allow_shorts)),
         slippage_bps=_positive("execution.slippage_bps", execution.get("slippage_bps", defaults.slippage_bps),
                                allow_zero=True),
         commission_per_order=_positive("execution.commission_per_order",

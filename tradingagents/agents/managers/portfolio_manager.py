@@ -14,6 +14,7 @@ from tradingagents.agents.context import (
     get_instrument_context_from_state,
     get_language_instruction,
     get_portfolio_context_from_state,
+    get_trade_rules_from_state,
 )
 from tradingagents.agents.rating import parse_rating
 from tradingagents.agents.schemas import PortfolioDecision, render_pm_decision
@@ -46,6 +47,8 @@ def create_portfolio_manager(llm):
 
 {portfolio_context}
 
+{get_trade_rules_from_state(state)}
+
 ---
 
 **Rating Scale** (use exactly one):
@@ -77,8 +80,8 @@ Write these sections, in this order, starting with the rating on its own line:
   Trader's proposal above is your starting point, and you revise it after the risk debate. Its
   direction must agree with your rating (Buy and Overweight: long or flat; Sell and Underweight: short
   or flat; Hold: flat). Use absolute prices. A long needs stop_loss < entry < take_profit; a short needs
-  take_profit < entry < stop_loss. Put the stop at least one ATR from entry, aim for at least 1.5 times
-  as much reward as risk, give risk_percent as a percent of equity (never more than 1), and set
+  take_profit < entry < stop_loss. Use the trade rules above: the stop at least one ATR from entry and the target at least 1.5 times the stop
+  distance, at the prices they work out; give risk_percent as a percent of equity (never more than 1); and set
   valid_until to a date within five days after the analysis date. Choose flat, with no levels, when no
   trade is warranted, for example when you would only trim an existing holding.
 

@@ -20,6 +20,7 @@ from tradingagents.memory.reflection import Reflector
 from tradingagents.reporting import write_report_tree
 from tradingagents.risk import load_limits
 from tradingagents.risk.node import create_risk_manager_node
+from tradingagents.risk.rules_context import trade_rules_for_run
 
 from .checkpointer import checkpoint_step, clear_checkpoint, get_checkpointer, thread_id
 from .conditional_logic import ConditionalLogic
@@ -114,6 +115,7 @@ class TradingAgentsGraph:
         # Set up the graph: keep the workflow for recompilation with a checkpointer.
         # The risk manager is plain code: its limits come from one file, its ledger and log from risk_dir.
         risk_limits = load_limits(self.config.get("risk_limits_path"), risk_dir=self.config.get("risk_dir"))
+        self.risk_limits = risk_limits
         self.workflow = self.graph_setup.setup_graph(
             selected_analysts, memory_node=self._memory_step,
             risk_manager=create_risk_manager_node(risk_limits))
@@ -311,6 +313,8 @@ class TradingAgentsGraph:
             asset_type=asset_type,
             instrument_context=self.resolve_instrument_context(company_name, asset_type, trade_date),
             portfolio_context=portfolio.render(company_name) if portfolio is not None else "",
+            trade_rules_context=(trade_rules_for_run(self.risk_limits, company_name, trade_date)
+                                 if getattr(self, "risk_limits", None) else ""),
         )
 
     def _memory_step(self, state):
