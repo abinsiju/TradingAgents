@@ -501,3 +501,16 @@ class TestOnlyCompletedSessions:
         ex = executor(limits, bars, now=lambda: datetime(2026, 12, 3, 15, 2, tzinfo=UTC))
         submit(ex, order_type="market")
         assert ex.update(D3).filled
+
+
+@pytest.mark.unit
+class TestShortsFlag:
+    def test_a_short_can_be_submitted_when_allowed(self, limits):
+        order = submit(executor(limits, FakeBars()), prop=proposal("short"))
+        assert order["direction"] == "short" and order["stop_loss"] == 105.0
+
+    def test_a_short_is_refused_when_the_flag_is_off_but_a_long_is_not(self, limits):
+        ex = executor(limits.with_changes(allow_shorts=False), FakeBars())
+        with pytest.raises(ValueError, match="shorts are disabled"):
+            submit(ex, prop=proposal("short"))
+        assert submit(ex)["direction"] == "long"

@@ -290,6 +290,12 @@ class RiskManager:
             decision.reasons.append("flat proposal: nothing to approve")
             return decision
 
+        # Shorts follow the same rules as longs (stop above entry, same sizing and caps); this flag only
+        # decides whether they are taken at all.
+        if not check("shorts_allowed", lim.allow_shorts or p.direction != TradeDirection.SHORT,
+                     "shorts are disabled in the risk limits (allow_shorts = false)"):
+            return decision
+
         ledger = self._ledger if self._ledger is not None else PaperLedger.load(lim.ledger_path)
         equity = lim.equity + ledger.total_pnl()
         decision.equity = equity

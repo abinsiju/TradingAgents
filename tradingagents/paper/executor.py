@@ -90,6 +90,8 @@ class PaperExecutor:
             raise ValueError(f"only approved or shrunk proposals can be submitted, got {info['status']}")
         if proposal.direction == TradeDirection.FLAT:
             raise ValueError("a flat proposal has nothing to execute")
+        if proposal.direction == TradeDirection.SHORT and not self.limits.allow_shorts:
+            raise ValueError("shorts are disabled in the risk limits (allow_shorts = false)")
         if order_type not in ORDER_TYPES:
             raise ValueError(f"order_type must be one of {ORDER_TYPES}, got {order_type!r}")
         if self.limits.kill_switch or self.limits.kill_switch_path.exists():

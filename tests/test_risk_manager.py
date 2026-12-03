@@ -581,3 +581,47 @@ class TestGraphNode:
         assert decision_time("2026-12-02", now=lambda: NOW + timedelta(days=1)) == datetime(
             2026, 12, 2, 21, 0, tzinfo=UTC)
         assert decision_time("2026-12-02", now=lambda: NOW) == NOW
+
+
+@pytest.mark.unit
+class TestShorts:
+    def test_shorts_are_allowed_by_default_for_paper(self):
+        assert RiskLimits().allow_shorts is True
+        assert load_limits(DEFAULT_LIMITS_PATH).allow_shorts is True
+
+    def test_a_short_with_its_stop_above_entry_is_approved_under_the_same_rules(self, limits):
+        d = evaluate(limits, short(ticker="XOM"))
+        assert d.status == RiskStatus.APPROVE and d.units == 50 and d.checks["shorts_allowed"] == "pass"
+        assert d.risk_amount == pytest.approx(100.0)               # 1% over a stop 2 above entry
+
+    def test_a_short_is_sized_shrunk_and_capped_like_a_long(self, limits):
+        assert evaluate(limits, short(ticker="XOM", risk_percent=3.0)).status == RiskStatus.SHRINK
+        assert evaluate(limits, short(ticker="XOM", risk_percent=0.25)).units == 12
+        # the gold group cap applies to a short GLD just as to a long
+        book = PaperLedger()
+        book.open_position("SLV", 3000.0)
+        d = evaluate(limits, short(), ledger=book)
+        assert d.status == RiskStatus.SHRINK and d.units == 20
+
+    @pytest.mark.parametrize("kwargs, rule", [
+        (dict(stop_loss=100.5, take_profit=96.0), "min_stop_distance"),      # stop only 0.5 ATR above entry
+        (dict(stop_loss=102.0, take_profit=98.0), "min_reward_risk")])        # reward 1.0 times the risk
+    def test_a_short_is_held_to_the_stop_and_reward_rules(self, limits, kwargs, rule):
+        d = evaluate(limits, short(**kwargs))
+        assert d.status == RiskStatus.REJECT and rule in failed(d)
+
+    def test_a_short_with_its_stop_below_entry_is_rejected(self, limits):
+        d = evaluate(limits, short(stop_loss=98.0, take_profit=96.0))
+        assert d.status == RiskStatus.REJECT and "short needs" in " ".join(d.reasons)
+
+    def test_with_the_flag_off_a_short_is_rejected_and_a_long_is_not(self, limits):
+        off = limits.with_changes(allow_shorts=False)
+        d = evaluate(off, short(ticker="XOM"))
+        assert d.status == RiskStatus.REJECT and failed(d) == {"shorts_allowed"} and d.units == 0
+        assert "allow_shorts = false" in d.reasons[0]
+        assert evaluate(off, long(ticker="XOM")).status == RiskStatus.APPROVE
+
+    def test_the_flag_comes_from_the_limits_file(self, tmp_path):
+        path = tmp_path / "mine.toml"
+        path.write_text("[per_trade]\nallow_shorts = false\n", encoding="utf-8")
+        assert load_limits(path).allow_shorts is False
