@@ -392,6 +392,36 @@ alone.
 - **Kill switch:** `kill_switch.engaged = true` in the limits file, or a file named `KILL_SWITCH` in the risk
   directory (`set_kill_switch(limits, True)`).
 
+### 12.2 Implemented: paper executor and agent track record
+
+Simulated and internal: no broker connection. Code in `tradingagents/paper/`, commands in `cli/paper.py`.
+
+- **Commands:** `tradingagents paper submit GLD --date 2026-12-02 [--order-type limit|market]` queues the run's
+  approved or shrunk trade (read from its state log); `tradingagents paper update [--as-of DATE]` fills orders and
+  walks every open position over new daily bars (idempotent); `tradingagents paper account` prints equity, open
+  positions, pending orders, closed trades, P&L and the agent track record. Submitting is explicit: nothing in a
+  run or a backtest creates paper orders by itself.
+- **Fills:** a market entry fills at the next bar's open, moved against the trader by `slippage_bps`. A limit entry
+  fills only if a bar before `valid_until` trades *through* it (a touch is not a fill), at the limit or at a better
+  open; otherwise it expires. A market order that opens past its own target is cancelled.
+- **Exits, per bar:** a stop closes at the stop, or at the open if the bar gapped through it; a take-profit closes at
+  the target price; when one bar reaches both, the stop is assumed first. On the bar where a limit order fills only
+  the stop counts, because the target may have been reached before the fill.
+- **Costs:** `slippage_bps`, `commission_per_unit` and `commission_pct` under `[execution]` in `risk_limits.toml`
+  (commission on both legs). The shipped commission defaults are zero: set them to your broker's.
+- **Books:** realized P&L goes to the ledger on the bar's date, so the daily and weekly loss caps read it; waiting
+  orders and open positions count toward the group exposure caps. Unrealized P&L is marked to the last close the
+  executor saw. The R-multiple is net P&L over the risk the manager sized (units times the planned entry-to-stop).
+- **Track record:** at submission each structured call in the run (Sentiment Analyst band, Research Manager
+  recommendation, Trader action, Portfolio Manager rating and trade direction) is read into long, short or flat.
+  When the position closes, each directional call is scored right or wrong against the entry-to-exit move and given
+  the R of taking its side (the mirror of the trade's gross R if it disagreed). Stored per agent in the ledger;
+  `agent_stats()` is the leaderboard's raw data. The Market, News and Fundamentals analysts write free text with no
+  stance, so they get unscored rows, and the Bull, Bear and risk debaters argue assigned sides, so they make no call.
+  Scoring them would need a model to read their prose, or a schema change.
+- **Limits of the simulation:** daily bars only, so intraday order is guessed (pessimistically). No partial fills,
+  no overnight financing, no dividends, and futures contract specifications are not modelled.
+
 ## 13. Module map
 
 ```
