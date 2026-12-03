@@ -278,7 +278,26 @@ any future code added to this fork.
 Cost warning: a backtest is tickers x dates full pipelines plus one reflection each. Estimate before running
 (see `CLAUDE.md`).
 
-## 10. Module map
+## 10. Planned changes vs what already exists
+
+Status: **exists** (nothing to build), **partly** (a building block exists), **new**. None of this is implemented.
+All plug-in points are in `graph/setup.py` unless stated; a new node needs a state key in `agents/state.py` and an
+edge or conditional edge.
+
+| Planned change | Status | What exists today | Where it plugs in |
+|---|---|---|---|
+| Devil's-advocate verifier | **Partly** | Bull/Bear debate and the three risk debaters argue against each other, but they argue opinions from the same reports. The Market Analyst is told to treat `get_verified_market_snapshot` as the source of truth, and the Trader is grounded in the market report. Nothing re-checks a report's factual claims against tool data after the fact. | New node between `Research Manager` and `Trader` (verify `investment_plan` against the four reports and fresh tool data), and optionally before `Portfolio Manager`. New state key (for example `verification_report`), read by Trader and PM. Needs tools bound to it, like an analyst subgraph (`_analyst_graph`). |
+| Macro agent | **Partly** | The News Analyst already has `get_macro_indicators` (FRED, `FRED_API_KEY` needed), `get_global_news` and `get_prediction_markets`, so macro is a side duty of the news report. No dedicated macro report, no real-yield alias (a raw series ID such as `DFII10` works, because unknown names pass through as FRED IDs). | New entry in `ANALYST_NODE_SPECS` (`graph/analyst_execution.py`) plus a factory in `agents/analysts/`, a `macro_report` key in `AgentState` and `create_initial_state`, and a mention in the Bull, Bear, risk and Trader prompts, which name the four reports explicitly. Also `cli/models.py` (`AnalystType`), `reporting.py` and `report_html.py`. |
+| Track-record weighting | **Partly** | The memory log stores each decision's rating and, once settled, raw return, alpha and holding window; the Reflector writes a lesson. Only the Portfolio Manager reads lessons, as free text. `backtest.summarize()` scores hit rate and mean alpha **per final rating**, not per agent. Analyst reports carry no structured stance, so per-agent attribution is not recorded. | Record each agent's stance at `record_decision()` (`graph/trading_graph.py`) into the log (`memory/log.py`); score it in `memory/settlement.py`; feed weights into the Research Manager and Portfolio Manager prompts or into plain-code aggregation. Needs structured stance output from analysts (they are free text today). |
+| Leaderboard and benching | **New** | Analyst selection exists (`selected_analysts`), so benching an analyst is mechanically possible. Debaters, managers and Trader are fixed in the graph and cannot be benched without graph changes. No per-agent scoring anywhere. | A per-agent score table built from the weighting data above (`backtest.py` `summarize()` is the natural home), a rule that turns scores into a bench list, and `setup_graph(selected_analysts=...)` consuming it. Needs enough settled decisions per agent to mean anything. |
+| Plain-code risk manager | **New** | No deterministic risk code. Stop loss and sizing are LLM-written optional fields in `TraderProposal`; `portfolio.py` is text for prompts; ATR is available to the Market Analyst but nothing computes a stop from it. | New **non-LLM** node after `Portfolio Manager` (or between `Trader` and the risk debate) that takes the proposal plus portfolio and price data and applies hard limits: per-trade risk %, ATR-based stop, max position, exposure and drawdown caps, with veto or clip. It writes the approved or rejected proposal to state. |
+
+**The LLM risk debaters do not replace a plain-code risk manager.** The Aggressive, Conservative and Neutral analysts
+produce opinions as prose, they are told to argue a stance, they cannot be guaranteed to apply a limit, and the
+Portfolio Manager can overrule them. A plain-code manager enforces numeric limits the same way every run, whatever
+the models say. The debaters stay as input to the decision; the code is the gate before any proposal is used.
+
+## 11. Module map
 
 ```
 tradingagents/
@@ -298,7 +317,7 @@ tradingagents/
 cli/                       Typer + questionary + rich front end
 ```
 
-## 11. Repository notes
+## 12. Repository notes
 
 - Fork: `abinsiju/TradingAgents`; remote `upstream` = `TauricResearch/TradingAgents`.
 - Upstream `main` (v1.0.1, TypeScript) is untouched; this work lives on `legacy-0.7.x`.
