@@ -297,7 +297,73 @@ produce opinions as prose, they are told to argue a stance, they cannot be guara
 Portfolio Manager can overrule them. A plain-code manager enforces numeric limits the same way every run, whatever
 the models say. The debaters stay as input to the decision; the code is the gate before any proposal is used.
 
-## 11. Module map
+## 11. Data-layer check: gold, silver, Nasdaq
+
+Probed on 2026-12-03 by calling the real tools (no LLM) for analysis dates 2026-11-20 and 2026-12-02. The probe
+scripts are not committed.
+
+| Instrument | Symbol handling | Prices, indicators, snapshot | News | Notes |
+|---|---|---|---|---|
+| Gold | `XAUUSD`, `XAU`, `GOLD` -> `GC=F` (alias table, `dataflows/symbols.py`); `GC=F` and `GLD` pass through | Work (15 rows for Nov 2026, RSI, verified snapshot) | `GLD` works; `GC=F` returned "unavailable" on both dates | `GC=F` is a continuous front-month future, so roll gaps are not marked |
+| Silver | `XAGUSD`, `XAG`, `SILVER` -> `SI=F`; `SI=F` and `SLV` pass through | Work | `SLV` and `SI=F` work (`SI=F` on the recent date) | same continuous-contract caveat |
+| Nasdaq | `NAS100`, `US100`, `USTEC` -> `^NDX`; `NQ=F`, `QQQ` pass through | Work for `NQ=F`, `QQQ`, `^NDX` | `QQQ`, `NQ=F` work on the recent date; both empty on the older date | `^NDX` is an index, not tradeable |
+
+Works out of the box:
+- Symbol aliases for all of these, with the benchmark for alpha defaulting to SPY.
+- Daily OHLCV, all indicators in the Market Analyst menu, and the verified snapshot, through `yfinance`.
+- Instrument identity resolves correctly: "SPDR Gold Shares" (ETF), "Gold Feb 27" (FUTURE), "Nasdaq 100 Dec 26" (FUTURE),
+  "Invesco QQQ Trust" (ETF), "NASDAQ-100" (INDEX). The identity prompt is written for companies and crypto, so a
+  future or index is described as a "company" unless the prompt is adapted.
+- FRED macro: `dollar_index`, `10y_treasury`, `inflation_expectations` (breakeven), `vix`, `fed_funds_rate`. A raw
+  series ID such as `DFII10` (10-year real yield) also works, but needs `FRED_API_KEY`.
+- ETFs (`GLD`, `SLV`, `QQQ`) get SEC EDGAR/Yahoo statements where available; for GLD and SLV the balance sheet came
+  from SEC EDGAR on the older date.
+
+Missing or weak:
+1. **News is not historical.** Yahoo news serves only recent items. Anything but a very recent date can come back
+   "unavailable", and a futures ticker (`GC=F`, `NQ=F`) is hit and miss. ETF tickers returned news more reliably.
+   This also limits backtests: the code says so itself.
+2. **Fundamentals are empty for these instruments.** Gold, silver and index futures have no statements, and for
+   historical dates the profile and insider tools are withheld by design (point-in-time guard). The Fundamentals
+   Analyst gets nearly nothing for a metals or index run. Consider dropping it (`selected_analysts`) or replacing it.
+3. **Sentiment.** StockTwits returned HTTP 404 for `GC=F`, and Reddit searches only `wallstreetbets`, `stocks`,
+   `investing` for these tickers (no gold or silver communities). Recent-window StockTwits for `GLD` was not
+   confirmed either way.
+4. **No commodity-specific data.** No COT positioning, ETF holdings or flows, central-bank buying, real-yield alias,
+   or Nasdaq earnings/breadth data. Macro drivers for gold (real yields, dollar) are reachable only through FRED.
+5. **Contract specs.** Nothing knows contract multipliers, tick sizes, margin, session hours or roll dates.
+6. **Benchmark.** Alpha for `GLD`, `SLV`, `GC=F`, `SI=F` is measured against SPY, which is a poor yardstick for
+   metals. Set `TRADINGAGENTS_BENCHMARK_TICKER` (for example `GLD` for silver, or leave raw return).
+7. **Indices.** `^NDX` has prices but no volume, so volume-based indicators (VWMA) are thin.
+
+Recommendation: for a first run use the ETFs (`GLD`, `SLV`, `QQQ`). They have identity, prices, statements and news
+with no extra work. Treat the futures as price-only until news and contract handling are added.
+
+## 12. From a rating to an executable trade proposal
+
+The pipeline ends in `final_rating` (5 tiers) and `final_trade_decision` (prose). The only trade-shaped output is the
+Trader's `TraderProposal`, produced **before** the risk debate, and the Portfolio Manager neither revises nor
+restates it.
+
+| Needed | What exists | Gap |
+|---|---|---|
+| Direction | Trader action Buy / Hold / Sell (`TraderAction`); PM rating on 5 tiers | The two can disagree and nothing reconciles them. Sell does not say exit-long versus open-short. Hold does not say flat versus keep the position. No mapping from Overweight/Underweight to a size change. |
+| Entry | `entry_price`, optional float | Can be omitted. No order type (market, limit, stop), no validity or time in force, no check against the latest price. |
+| Stop loss | `stop_loss`, optional float | Can be omitted. Not validated to be on the correct side of entry, not tied to ATR or support, not checked for distance. |
+| Take profit | **No field.** The PM has `price_target` and `time_horizon` (optional) | Needs a target on the proposal, risk/reward calculation and a minimum ratio. |
+| Position size | `position_sizing`, free-text string | Needs a number: units or contracts, derived from account equity, risk per trade and stop distance. `portfolio.py` carries cash and holdings but not equity, margin, leverage or risk limits. |
+| Final authority | PM decides the rating | The executable proposal must come from, or be checked against, the PM's decision, after the risk debate. Today it is the opposite order. |
+| Risk gate | none | The plain-code risk manager (section 10). |
+| Instrument rules | none | Contract multiplier, tick size, lot size, currency, roll, session hours (section 11, item 5). |
+| Staleness | none | Entry and stop levels are from the analysis date; a proposal needs a price check and expiry. |
+| Paper execution | none; no broker code exists | A paper-trading ledger or paper broker adapter that records fills, P&L and exits. Live endpoints are forbidden by `CLAUDE.md`. |
+| Audit | state log JSON and memory log | Record the full proposal, the risk decision and the paper fill so outcomes settle per trade, not per rating. |
+
+Smallest useful change, once approved: one new Pydantic `TradeProposal` (direction, entry, stop, take profit, size,
+rationale, expiry) produced after the Portfolio Manager, validated and sized by plain code, never written by the LLM
+alone.
+
+## 13. Module map
 
 ```
 tradingagents/
@@ -317,7 +383,7 @@ tradingagents/
 cli/                       Typer + questionary + rich front end
 ```
 
-## 12. Repository notes
+## 14. Repository notes
 
 - Fork: `abinsiju/TradingAgents`; remote `upstream` = `TauricResearch/TradingAgents`.
 - Upstream `main` (v1.0.1, TypeScript) is untouched; this work lives on `legacy-0.7.x`.
