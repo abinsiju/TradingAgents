@@ -75,10 +75,22 @@ class RiskDecision:
 
 
 class PaperLedger:
+    """The paper account's book: pending orders, open positions, closed trades and realized P&L.
+
+    ``positions`` and ``orders`` are lists of dicts. The risk manager reads only ``ticker`` and ``notional``
+    from them; the paper executor keeps the rest. A ledger file written before the executor existed
+    (only ``realized`` and ``positions``) still loads.
+    """
+
     def __init__(self, path: Path | None = None):
         self.path = Path(path).expanduser() if path else None
         self.realized: list[dict] = []
-        self.positions: list[dict] = []
+        self.positions: list[dict] = []     # open
+        self.orders: list[dict] = []        # waiting for a fill
+        self.closed: list[dict] = []        # finished trades
+        self.expired: list[dict] = []       # limit orders that never filled
+        self.track_record: list[dict] = []  # one row per agent call, settled when its trade closes
+        self.seq = 0
 
     @classmethod
     def load(cls, path: Path | None) -> PaperLedger:
@@ -87,16 +99,31 @@ class PaperLedger:
             return ledger
         try:
             data = json.loads(ledger.path.read_text(encoding="utf-8"))
-            ledger.realized = [{"time": str(e["time"]), "pnl": float(e["pnl"]), "ticker": str(e.get("ticker", ""))}
+            ledger.realized = [{**e, "time": str(e["time"]), "pnl": float(e["pnl"]), "ticker": str(e.get("ticker", ""))}
                                for e in data.get("realized", [])]
-            ledger.positions = [{"ticker": str(p["ticker"]), "notional": float(p["notional"])}
-                                for p in data.get("positions", [])]
+            for key in ("positions", "orders"):
+                rows = [dict(p) for p in data.get(key, [])]
+                for row in rows:
+                    str(row["ticker"])
+                    row["notional"] = float(row["notional"])
+                setattr(ledger, key, rows)
+            ledger.closed = [dict(t) for t in data.get("closed", [])]
+            ledger.expired = [dict(t) for t in data.get("expired", [])]
+            ledger.track_record = [dict(t) for t in data.get("track_record", [])]
+            ledger.seq = int(data.get("seq", 0))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ValueError(f"paper ledger {ledger.path} is not usable: {exc}") from exc
         return ledger
 
-    def record_pnl(self, when: datetime, pnl: float, ticker: str = "") -> None:
-        self.realized.append({"time": _aware(when).isoformat(), "pnl": float(pnl), "ticker": ticker})
+    def next_id(self, prefix: str) -> str:
+        self.seq += 1
+        return f"{prefix}{self.seq:04d}"
+
+    def record_pnl(self, when: datetime, pnl: float, ticker: str = "", position_id: str = "") -> None:
+        row = {"time": _aware(when).isoformat(), "pnl": float(pnl), "ticker": ticker}
+        if position_id:
+            row["position_id"] = position_id
+        self.realized.append(row)
 
     def open_position(self, ticker: str, notional: float) -> None:
         self.positions.append({"ticker": ticker, "notional": float(notional)})
@@ -105,13 +132,19 @@ class PaperLedger:
         symbol = normalize_symbol(ticker)
         self.positions = [p for p in self.positions if normalize_symbol(p["ticker"]) != symbol]
 
+    def exposures(self) -> list[dict]:
+        """What counts against the group caps: open positions and orders still waiting to fill."""
+        return [*self.positions, *self.orders]
+
     def save(self) -> None:
         if self.path is None:
             raise ValueError("this ledger has no path to save to")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".ledger-")
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump({"realized": self.realized, "positions": self.positions}, handle, indent=1)
+            json.dump({"realized": self.realized, "positions": self.positions, "orders": self.orders,
+                       "closed": self.closed, "expired": self.expired, "track_record": self.track_record,
+                       "seq": self.seq}, handle, indent=1)
         os.replace(tmp, self.path)
 
     def total_pnl(self) -> float:
@@ -285,7 +318,7 @@ class RiskManager:
             members = {normalize_symbol(m) for m in group.members}
             if symbol not in members:
                 continue
-            existing = sum(pos["notional"] for pos in ledger.positions if normalize_symbol(pos["ticker"]) in members)
+            existing = sum(pos["notional"] for pos in ledger.exposures() if normalize_symbol(pos["ticker"]) in members)
             room = equity * group.max_exposure_pct / 100 - existing
             if room < p.entry:
                 check(f"group_{group.name}", False,

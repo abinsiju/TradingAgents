@@ -27,6 +27,9 @@ class RiskLimits:
     min_reward_risk: float = 1.5
     max_entry_distance_atr: float = 2.0
     max_position_notional_pct: float = 100.0
+    slippage_bps: float = 2.0
+    commission_per_unit: float = 0.0
+    commission_pct: float = 0.0
     daily_loss_pct: float = 2.0
     weekly_loss_pct: float = 5.0
     blackout_minutes: int = 30
@@ -74,6 +77,7 @@ def load_limits(path: str | Path | None = None, risk_dir: str | Path | None = No
 
     account, trade = data.get("account", {}), data.get("per_trade", {})
     caps, news, kill = data.get("loss_caps", {}), data.get("news", {}), data.get("kill_switch", {})
+    execution = data.get("execution", {})
     defaults = RiskLimits()
 
     calendar = news.get("calendar_file")
@@ -97,6 +101,13 @@ def load_limits(path: str | Path | None = None, risk_dir: str | Path | None = No
         max_position_notional_pct=_positive("per_trade.max_position_notional_pct",
                                             trade.get("max_position_notional_pct",
                                                       defaults.max_position_notional_pct)),
+        slippage_bps=_positive("execution.slippage_bps", execution.get("slippage_bps", defaults.slippage_bps),
+                               allow_zero=True),
+        commission_per_unit=_positive("execution.commission_per_unit",
+                                      execution.get("commission_per_unit", defaults.commission_per_unit),
+                                      allow_zero=True),
+        commission_pct=_positive("execution.commission_pct",
+                                 execution.get("commission_pct", defaults.commission_pct), allow_zero=True),
         daily_loss_pct=_positive("loss_caps.daily_pct", caps.get("daily_pct", defaults.daily_loss_pct)),
         weekly_loss_pct=_positive("loss_caps.weekly_pct", caps.get("weekly_pct", defaults.weekly_loss_pct)),
         blackout_minutes=int(_positive("news.blackout_minutes",

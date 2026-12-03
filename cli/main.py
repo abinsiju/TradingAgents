@@ -33,6 +33,11 @@ app = typer.Typer(
 )
 
 
+from cli.paper import paper_app  # noqa: E402
+
+app.add_typer(paper_app, name="paper")
+
+
 @app.callback(invoke_without_command=True)
 def analyze(
     ctx: typer.Context,
