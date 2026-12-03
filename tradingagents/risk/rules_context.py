@@ -18,6 +18,44 @@ def _price(value: float) -> str:
     return f"{value:,.2f}" if abs(value) >= 1 else f"{value:.4f}"
 
 
+def _ticks(price: float) -> int:
+    """How many price steps make one unit: cents at a dollar and above, hundredths of a cent below."""
+    return 100 if price >= 1 else 10_000
+
+
+def _up(value: float, ticks: int) -> float:
+    return math.ceil(value * ticks - 1e-9) / ticks
+
+
+def _down(value: float, ticks: int) -> float:
+    return math.floor(value * ticks + 1e-9) / ticks
+
+
+def minimum_levels(limits: RiskLimits, last: float, atr: float) -> dict[str, float]:
+    """The nearest stop and target prices that pass the risk manager for an entry at ``last``.
+
+    Prices are in whole price steps, and every one is rounded in the safe direction: a stop away from entry, a
+    target away from entry, an entry band inward. Rounded to the nearest step instead, the stated minimum could
+    fall a hair short (a stop of 343.12 and target of 323.85 on an entry of 335.41 is 1.4994, not 1.5) and an
+    agent that used the numbers exactly would be rejected. The target is worked out from the rounded stop, since
+    that is the distance the risk manager will measure.
+    """
+    t = _ticks(last)
+    gap = limits.min_stop_atr * atr
+    long_stop = _down(last - gap, t)
+    short_stop = _up(last + gap, t)
+    band = limits.max_entry_distance_atr * atr
+    return {
+        "long_stop": long_stop,
+        "short_stop": short_stop,
+        "long_target": _up(last + limits.min_reward_risk * (last - long_stop), t),
+        "short_target": _down(last - limits.min_reward_risk * (short_stop - last), t),
+        "stop_gap": _up(gap, t),
+        "entry_low": _up(last - band, t),
+        "entry_high": _down(last + band, t),
+    }
+
+
 def build_trade_rules_context(
     limits: RiskLimits, market: MarketContext | None, trade_date: str, equity: float | None = None,
 ) -> str:
@@ -39,22 +77,25 @@ def build_trade_rules_context(
                      "cannot size. Prefer flat.")
     lines.append(f"- Stop: at least {limits.min_stop_atr:g} ATR from entry, on the losing side "
                  "(below entry for a long, above entry for a short).")
+    levels = minimum_levels(limits, last, atr) if usable else None
     if usable:
-        gap = limits.min_stop_atr * atr
         lines.append(
-            f"  For an entry at the last close that means a long stop at or below {_price(last - gap)} and a short "
-            f"stop at or above {_price(last + gap)}. A stop closer than {_price(gap)} to entry is rejected.")
+            f"  For an entry at the last close that means a long stop at or below {_price(levels['long_stop'])} and a "
+            f"short stop at or above {_price(levels['short_stop'])}. A stop closer than {_price(levels['stop_gap'])} "
+            "to entry is rejected.")
     lines.append(f"- Reward: take-profit at least {limits.min_reward_risk:g} times the stop distance, on the "
                  "winning side of entry.")
     if usable:
-        reward = limits.min_reward_risk * limits.min_stop_atr * atr
+        short_target = (f"a short take-profit at or below {_price(levels['short_target'])}"
+                        if levels["short_target"] > 0 else
+                        "no short is possible (its minimum take-profit would be below zero at this volatility)")
         lines.append(
-            f"  With the minimum stop that is a long take-profit at or above {_price(last + reward)} and a short "
-            f"take-profit at or below {_price(last - reward)}.")
+            f"  With those stops that is a long take-profit at or above {_price(levels['long_target'])} and "
+            f"{short_target}. These are the limits, rounded so that they pass; a stop or target a little further "
+            "out is safer than one exactly on them.")
         lines.append(
             f"- Entry: within {limits.max_entry_distance_atr:g} ATR of the last close, that is between "
-            f"{_price(last - limits.max_entry_distance_atr * atr)} and "
-            f"{_price(last + limits.max_entry_distance_atr * atr)}.")
+            f"{_price(levels['entry_low'])} and {_price(levels['entry_high'])}.")
     lines.append(
         f"- Risk: at most {limits.max_risk_pct:g}% of equity per trade (about {risk_money:,.0f} of {equity:,.0f}). "
         "Code sizes the position from your stop distance, so a wider stop means fewer shares; you give "

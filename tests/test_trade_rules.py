@@ -21,10 +21,12 @@ class TestBuild:
         assert "ATR(14) is 7.71" in text and "last close (2026-12-02) is 335.41" in text
         assert "at least 1 ATR from entry" in text and "at least 1.5 times the stop distance" in text
         assert "at most 1% of equity per trade (about 100 of 10,000)" in text
-        # 335.41 -/+ 7.709 for the stops; 1.5 ATR for the minimum reward; 2 ATR either way for the entry.
+        # 335.41 -/+ 7.709 for the stops, rounded away from entry; the target is 1.5 times the ROUNDED stop
+        # distance (7.71), also rounded away; 2 ATR either way for the entry, rounded inward.
         assert "long stop at or below 327.70" in text and "short stop at or above 343.12" in text
-        assert "long take-profit at or above 346.97" in text and "short take-profit at or below 323.85" in text
-        assert "between 319.99 and 350.83" in text
+        assert "long take-profit at or above 346.98" in text and "short take-profit at or below 323.84" in text
+        assert "between 320.00 and 350.82" in text
+        assert "a little further out is safer than one exactly on them" in text
 
     def test_the_minimum_stop_prices_pass_the_risk_managers_own_rule(self):
         from tradingagents.agents.schemas import TradeProposal
@@ -46,7 +48,7 @@ class TestBuild:
             RiskLimits(min_stop_atr=1.5, min_reward_risk=2.0, max_risk_pct=0.5, equity=20_000.0), MARKET, "d")
         assert "at least 1.5 ATR from entry" in text and "at least 2 times the stop distance" in text
         assert "at most 0.5% of equity per trade (about 100 of 20,000)" in text
-        assert "long stop at or below 323.85" in text      # 335.41 - 1.5 * 7.709
+        assert "long stop at or below 323.84" in text      # 335.41 - 1.5 * 7.709 = 323.846, rounded away
 
     def test_shorts_allowed_or_not_is_stated(self):
         assert "Shorts are allowed (stop above entry)" in build_trade_rules_context(RiskLimits(), MARKET, "d")
@@ -67,6 +69,74 @@ class TestBuild:
     def test_it_mentions_the_loss_caps(self):
         text = build_trade_rules_context(RiskLimits(), MARKET, "d")
         assert "2% a day and 5% a week" in text and "news window" in text
+
+
+@pytest.mark.unit
+class TestTheStatedLevelsActuallyPass:
+    """The first live proposal was rejected at 1.4994 against a 1.5 minimum because the stated prices had been
+    rounded to the nearest cent. Every stated level must pass the risk manager exactly as written."""
+
+    LASTS = (0.5, 3.17, 12.34, 100.0, 335.41, 666.26, 2_450.55)
+    ATRS = (0.0123, 0.5, 1.07, 2.37, 7.709, 19.99)
+
+    def _manager(self, tmp_path):
+        from tradingagents.risk import RiskManager
+        calendar = tmp_path / "events.csv"
+        calendar.write_text("datetime_et,name,source,minutes_before,minutes_after\n", encoding="utf-8")
+        limits = RiskLimits(risk_dir=tmp_path, calendar_path=calendar, groups=(), max_position_notional_pct=10_000.0)
+        return limits, RiskManager(limits, PaperLedger(), log=False)
+
+    @pytest.mark.parametrize("direction", ["long", "short"])
+    def test_the_stated_stops_and_targets_pass_the_stop_and_reward_rules(self, tmp_path, direction):
+        from datetime import UTC, datetime
+
+        from tradingagents.agents.schemas import TradeProposal
+        from tradingagents.risk.rules_context import minimum_levels
+        limits, manager = self._manager(tmp_path)
+        for last in self.LASTS:
+            for atr in self.ATRS:
+                if atr >= last:
+                    continue
+                levels = minimum_levels(limits, last, atr)
+                stop, target = levels[f"{direction}_stop"], levels[f"{direction}_target"]
+                if target <= 0:        # a short cannot reach below zero: the paragraph says so instead
+                    continue
+                proposal = TradeProposal(ticker="XOM", direction=direction, entry=last, stop_loss=stop,
+                                         take_profit=target, risk_percent=1.0, valid_until="2026-12-04")
+                decision = manager.evaluate(proposal, MarketContext(atr, last), datetime(2026, 12, 2, 21, 0, tzinfo=UTC))
+                for rule in ("min_stop_distance", "min_reward_risk", "entry_near_price"):
+                    assert decision.checks.get(rule) == "pass", (direction, last, atr, stop, target, decision.checks)
+
+    def test_the_levels_are_rounded_away_from_entry_not_to_the_nearest_cent(self):
+        from tradingagents.risk.rules_context import minimum_levels
+        levels = minimum_levels(RiskLimits(), 335.41, 7.709106994269794)
+        assert (levels["short_stop"], levels["short_target"]) == (343.12, 323.84)     # 323.85 would be 1.4994
+        assert (levels["long_stop"], levels["long_target"]) == (327.70, 346.98)
+        assert levels["stop_gap"] == 7.71 and (levels["entry_low"], levels["entry_high"]) == (320.00, 350.82)
+
+    def test_the_exact_gld_numbers_that_failed_still_fail_and_the_new_ones_pass(self, tmp_path):
+        from datetime import UTC, datetime
+
+        from tradingagents.agents.schemas import TradeProposal
+        limits, manager = self._manager(tmp_path)
+        market, when = MarketContext(7.709106994269794, 335.41), datetime(2026, 12, 2, 21, 0, tzinfo=UTC)
+
+        def short(target):
+            return TradeProposal(ticker="XOM", direction="short", entry=335.41, stop_loss=343.12,
+                                 take_profit=target, risk_percent=0.5, valid_until="2026-12-04")
+        assert manager.evaluate(short(323.85), market, when).checks["min_reward_risk"].startswith("fail")
+        assert manager.evaluate(short(323.84), market, when).checks["min_reward_risk"] == "pass"
+
+    def test_a_short_that_could_never_reach_its_target_is_ruled_out_in_words(self):
+        # An ATR of 2.37 on a 3.17 stock: a short's minimum target is below zero.
+        text = build_trade_rules_context(RiskLimits(), MarketContext(atr=2.37, last_price=3.17), "d")
+        assert "no short is possible" in text and "below zero" in text
+        assert "short take-profit at or below" not in text
+
+    def test_sub_dollar_prices_use_hundredths_of_a_cent(self):
+        from tradingagents.risk.rules_context import minimum_levels
+        levels = minimum_levels(RiskLimits(), 0.5, 0.0123)
+        assert levels["short_stop"] == 0.5123 and levels["long_stop"] == 0.4877
 
 
 @pytest.mark.unit

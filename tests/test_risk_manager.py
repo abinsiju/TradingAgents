@@ -118,7 +118,7 @@ class TestStopAndReward:
         d = evaluate(limits, proposal, market=MarketContext(atr=7.709, last_price=335.41))
         assert d.status == RiskStatus.REJECT and d.units == 0
         assert "min_stop_distance" in failed(d)
-        assert "0.22 ATR" in " ".join(d.reasons)
+        assert "0.221 ATR" in " ".join(d.reasons)
 
     def test_a_stop_exactly_one_atr_away_is_accepted(self, limits):
         d = evaluate(limits, long(ticker="XOM", stop_loss=99.0, take_profit=102.0, risk_percent=0.5))
@@ -625,3 +625,13 @@ class TestShorts:
         path = tmp_path / "mine.toml"
         path.write_text("[per_trade]\nallow_shorts = false\n", encoding="utf-8")
         assert load_limits(path).allow_shorts is False
+
+
+@pytest.mark.unit
+class TestReasonsAreNotRoundedIntoAPass:
+    def test_a_ratio_just_under_the_minimum_is_shown_to_three_places(self, limits):
+        # The GLD run: entry 335.41, stop 343.12, target 323.85 is a ratio of 1.4994, which used to print as 1.50.
+        d = evaluate(limits, short(ticker="XOM", entry=335.41, stop_loss=343.12, take_profit=323.85),
+                     market=MarketContext(atr=7.709, last_price=335.41))
+        assert d.status == RiskStatus.REJECT and failed(d) == {"min_reward_risk"}
+        assert "reward-to-risk is 1.499; at least 1.5 required" in " ".join(d.reasons)

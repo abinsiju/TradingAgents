@@ -339,10 +339,10 @@ class RiskManager:
         distance = abs(p.entry - p.stop_loss)
         reward = abs(p.take_profit - p.entry)
         check("min_stop_distance", distance >= lim.min_stop_atr * atr - 1e-9,
-              f"stop is {distance / atr:.2f} ATR from entry (distance {distance:.4g}, ATR {atr:.4g}); "
+              f"stop is {distance / atr:.3f} ATR from entry (distance {distance:.4g}, ATR {atr:.4g}); "
               f"at least {lim.min_stop_atr:g} ATR required")
         check("min_reward_risk", reward / distance >= lim.min_reward_risk - 1e-9,
-              f"reward-to-risk is {reward / distance:.2f}; at least {lim.min_reward_risk:g} required")
+              f"reward-to-risk is {reward / distance:.3f}; at least {lim.min_reward_risk:g} required")
         away = abs(p.entry - last) / atr
         check("entry_near_price", away <= lim.max_entry_distance_atr + 1e-9,
               f"entry {p.entry} is {away:.2f} ATR from the last price {last}; "
