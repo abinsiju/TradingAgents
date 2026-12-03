@@ -152,6 +152,7 @@ def test_constraint_text_is_unambiguous():
 def test_the_sentiment_prompt_names_the_subreddits_searched(monkeypatch):
     from tradingagents.agents.schemas import SentimentBand, SentimentReport
 
+    monkeypatch.setattr(sentiment, "get_config", lambda: {"reddit_enabled": True})
     monkeypatch.setattr(sentiment, "fetch_stocktwits_messages", lambda *a, **k: "st")
     monkeypatch.setattr(sentiment, "fetch_reddit_posts", lambda *a, **k: "rd")
     monkeypatch.setattr(sentiment.get_news, "func", lambda *a, **k: "news", raising=False)

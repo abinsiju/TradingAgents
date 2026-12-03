@@ -7,12 +7,31 @@ import yfinance as yf
 from dateutil.relativedelta import relativedelta
 from stockstats import wrap
 
+from tradingagents.dataflows.config import get_config
 from tradingagents.dataflows.errors import NoMarketDataError, VendorError
 from tradingagents.dataflows.symbols import normalize_symbol
 from tradingagents.dataflows.vendors.yahoo.common import price_text, raise_for_empty, yf_retry
 from tradingagents.dataflows.vendors.yahoo.ohlcv import _assert_ohlcv_not_stale, load_ohlcv
 
 logger = logging.getLogger(__name__)
+
+
+_ACTION_COLUMNS = ("Dividends", "Stock Splits", "Capital Gains")
+
+
+def _compact_price_table(data, max_rows):
+    """The price table the model reads: the last ``max_rows`` rows, without columns that are all zero.
+
+    Dividends, splits and capital gains are zero on almost every row, so they are dropped unless the
+    requested range has one. Returns the table and a header note saying what was left out.
+    """
+    quiet = [c for c in _ACTION_COLUMNS if c in data.columns and (data[c].fillna(0) == 0).all()]
+    data = data.drop(columns=quiet)
+    total = len(data)
+    if not max_rows or total <= max_rows:
+        return data, ""
+    return data.tail(max_rows), (f" (showing the last {max_rows}; the indicators are computed from the full "
+                                 "history, not from this table)")
 
 
 def get_YFin_data_online(
@@ -52,13 +71,16 @@ def get_YFin_data_online(
         if col in data.columns:
             data[col] = data[col].map(price_text, na_action="ignore")
 
+    # Trim the table the model reads, not the data indicators are computed from (they use load_ohlcv).
+    total = len(data)
+    data, trim_note = _compact_price_table(data, get_config().get("price_table_max_rows", 30))
     csv_string = data.to_csv()
 
     # Name the resolved symbol when it differs, so the reader sees which
     # instrument was priced.
     label = canonical if canonical == symbol.upper() else f"{canonical} (from {symbol})"
     header = f"# Stock data for {label} from {start_date} to {end_date}\n"
-    header += f"# Total records: {len(data)}\n\n"
+    header += f"# Total records: {total}{trim_note}\n\n"
 
     return header + csv_string
 

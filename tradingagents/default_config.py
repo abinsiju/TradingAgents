@@ -158,6 +158,12 @@ def build_default_config() -> dict:
             "ECB Bank of England BOJ central bank policy",
             "oil commodities supply chain energy",
         ],
+        # Sentiment sources. Reddit's public feed answers HTTP 404 to every request, so it is off; turn it
+        # back on only if that changes.
+        "reddit_enabled": False,
+        # The Market Analyst reads at most this many recent rows of the price table (0: every row). The
+        # indicators are computed from the full history either way; only this table is trimmed.
+        "price_table_max_rows": 30,
         # Data vendor configuration
         # Category-level configuration (default for all tools in category).
         # The configured value is the exact vendor chain — requests are NOT silently

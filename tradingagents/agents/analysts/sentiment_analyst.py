@@ -1,4 +1,4 @@
-"""Sentiment analyst: one sentiment report from three sources.
+"""Sentiment analyst: one sentiment report from news, StockTwits and (when enabled) Reddit.
 
 The node fetches its sources before calling the model and puts them in the
 prompt, so the model reports on data it was given rather than inventing posts:
@@ -31,6 +31,7 @@ from tradingagents.agents.structured import (
     invoke_structured_or_freetext,
 )
 from tradingagents.agents.tools import get_news
+from tradingagents.dataflows.config import get_config
 from tradingagents.dataflows.vendors.reddit import (
     CRYPTO_SUBREDDITS,
     DEFAULT_SUBREDDITS,
@@ -71,8 +72,11 @@ def create_sentiment_analyst(llm):
             ticker, limit=30, start_date=start_date, end_date=end_date, screen=screen
         )
         subreddits = subreddits_for(ticker)
-        reddit_block = fetch_reddit_posts(
-            ticker, subreddits, start_date=start_date, end_date=end_date, screen=screen
+        # Reddit's public feed answers 404 to everything, so it is off unless config turns it back on; the
+        # prompt then leaves it out instead of presenting an unavailable source.
+        reddit_block = (
+            fetch_reddit_posts(ticker, subreddits, start_date=start_date, end_date=end_date, screen=screen)
+            if get_config().get("reddit_enabled", False) else None
         )
 
         system_message = _build_system_message(
@@ -134,7 +138,7 @@ def _build_system_message(
     end_date: str,
     news_block: str,
     stocktwits_block: str,
-    reddit_block: str,
+    reddit_block: str | None,
     subreddits: tuple[str, ...] = DEFAULT_SUBREDDITS,
 ) -> str:
     """Assemble the sentiment-analyst system message with structured data blocks."""
@@ -144,7 +148,26 @@ def _build_system_message(
         character = f"r/{subreddits[0]} leans toward the coin's holders; r/CryptoCurrency and r/CryptoMarkets are broader"
     else:
         character = "r/CryptoCurrency and r/CryptoMarkets are broad crypto communities"
-    return f"""You are a financial market sentiment analyst. Your task is to produce a comprehensive sentiment report for {ticker} covering the period from {start_date} to {end_date}, drawing on three complementary data sources that have already been collected for you.
+    reddit_on = reddit_block is not None
+    sources = "three" if reddit_on else "two"
+    reddit_section = f"""
+### Reddit posts — {", ".join(f"r/{sub}" for sub in subreddits)} (past 7 days)
+Community discussion, without vote or comment counts. Subreddit character matters ({character}).
+
+<start_of_reddit>
+{reddit_block}
+<end_of_reddit>
+""" if reddit_on else ""
+    reddit_advice = (
+        "3. **Read Reddit posts for substance.** The feed carries no vote or comment counts, so judge a post by its "
+        "body excerpt, not its title alone, and do not infer engagement."
+        if reddit_on else
+        "3. **Reddit is not used in this run.** Its public feed is disabled, so say nothing about Reddit sentiment "
+        "and do not treat its absence as silence from the crowd: the read rests on news and StockTwits only, "
+        "which belongs in the `confidence` field."
+    )
+    silent_sources = " If the sources are silent on a given subreddit, say so." if reddit_on else ""
+    return f"""You are a financial market sentiment analyst. Your task is to produce a comprehensive sentiment report for {ticker} covering the period from {start_date} to {end_date}, drawing on {sources} complementary data sources that have already been collected for you.
 
 ## Data sources (pre-fetched, in this prompt)
 
@@ -162,26 +185,20 @@ Fast-moving signal. Each message carries a user-labeled sentiment tag (Bullish /
 {stocktwits_block}
 <end_of_stocktwits>
 
-### Reddit posts — {", ".join(f"r/{sub}" for sub in subreddits)} (past 7 days)
-Community discussion, without vote or comment counts. Subreddit character matters ({character}).
-
-<start_of_reddit>
-{reddit_block}
-<end_of_reddit>
-
+{reddit_section}
 ## How to analyze this data (best practices)
 
 1. **Read the StockTwits Bullish/Bearish ratio as a leading retail-sentiment signal.** A 70/30 bullish/bearish split is moderately bullish; ≥90/10 may indicate over-extension and contrarian risk; 50/50 is uncertainty. Sample size matters — base rates on the actual message count, not percentages alone. A block headed "Screened by Jev" has had off-topic posts removed; its stance count is a classifier's read of every on-topic post fetched, labelled or not, of which the posts listed are a sample. Read it alongside the user tags.
 
 2. **Look for cross-source divergences.** If news framing is bearish but StockTwits is overwhelmingly bullish, that mismatch is itself a signal — it can mean retail is leaning into a thesis the news flow hasn't caught up to (or vice versa, that retail is chasing while institutions are cautious).
 
-3. **Read Reddit posts for substance.** The feed carries no vote or comment counts, so judge a post by its body excerpt, not its title alone, and do not infer engagement.
+{reddit_advice}
 
 4. **Distinguish opinion from event.** A news headline ("Nvidia announces $500M Corning deal") is an event; a StockTwits post ("buying NVDA, this is going to moon") is opinion. Both are inputs but should be weighted differently in your conclusions.
 
 5. **Identify recurring narrative themes.** What topic keeps coming up across sources? That's the dominant narrative driving current sentiment.
 
-6. **Be honest about data limits.** If StockTwits returned only a handful of messages, or one or more sources returned an "<unavailable>" placeholder, the sentiment read is less robust — flag this explicitly in the `confidence` field and the narrative. If the sources are silent on a given subreddit, say so.
+6. **Be honest about data limits.** If StockTwits returned only a handful of messages, or one or more sources returned an "<unavailable>" placeholder, the sentiment read is less robust — flag this explicitly in the `confidence` field and the narrative.{silent_sources}
 
 7. **Identify catalysts and risks** that emerge across sources — news of upcoming earnings, product launches, competitive threats, macro headlines, etc.
 

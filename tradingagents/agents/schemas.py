@@ -421,7 +421,7 @@ class SentimentReport(BaseModel):
             "Confidence in the assessment based on data quality and sample size. "
             "Use 'low' when one or more sources returned a placeholder or fewer "
             "than 5 data points; 'medium' when data is present but sparse; "
-            "'high' when all three sources returned substantive data."
+            "'high' when every source used returned substantive data."
         ),
     )
     stance_direction: Literal["bullish", "bearish", "neutral"] | None = Field(

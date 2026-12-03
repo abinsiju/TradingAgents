@@ -266,6 +266,7 @@ def test_the_sentiment_analyst_hands_the_screen_to_both_social_fetchers(monkeypa
 
     screen = object()
     seen = []
+    monkeypatch.setattr(sentiment_analyst, "get_config", lambda: {"reddit_enabled": True})
     monkeypatch.setattr(sentiment_analyst, "jev_screen", lambda ticker: screen)
     monkeypatch.setattr(sentiment_analyst.get_news, "func", lambda *a: "news")
     for name in ("fetch_stocktwits_messages", "fetch_reddit_posts"):
