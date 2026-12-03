@@ -214,6 +214,75 @@ def render_trader_proposal(proposal: TraderProposal) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Final trade proposal
+# ---------------------------------------------------------------------------
+
+
+class TradeDirection(StrEnum):
+    """What a paper trade does: open a long, open a short, or stay out."""
+
+    LONG = "long"
+    SHORT = "short"
+    FLAT = "flat"
+
+
+class TradeProposal(BaseModel):
+    """The executable form of the final decision: one trade with its levels.
+
+    Produced by the Portfolio Manager after the risk debate, with the Trader's
+    proposal as input, and checked by ``tradingagents.trade.validate_trade_proposal``
+    before anything uses it. It is a proposal, not an order: the plain-code risk
+    manager decides whether, and how large, it may be taken.
+    """
+
+    ticker: str = Field(description="The instrument symbol under analysis, as given.")
+    direction: TradeDirection = Field(
+        description=(
+            "long, short or flat. Flat means no new trade (stay out or keep things as they are). "
+            "A long needs stop_loss < entry < take_profit; a short needs take_profit < entry < stop_loss."
+        ),
+    )
+    entry: float | None = Field(
+        default=None,
+        description="Entry price as an absolute number in the quote currency. Omit for a flat trade.",
+    )
+    stop_loss: float | None = Field(
+        default=None,
+        description=(
+            "Stop-loss as an absolute price, at least one ATR away from entry, on the losing "
+            "side of entry. Omit for a flat trade."
+        ),
+    )
+    take_profit: float | None = Field(
+        default=None,
+        description="Take-profit as an absolute price on the winning side of entry. Omit for a flat trade.",
+    )
+    risk_percent: float | None = Field(
+        default=0.0,
+        description=(
+            "Percent of account equity the trade may lose if the stop is hit, e.g. 0.5 for half "
+            "a percent. Never more than 1. Zero for a flat trade."
+        ),
+    )
+    rationale: str = Field(
+        default="",
+        description="One to three sentences on why this trade, or why flat, tied to the debate.",
+    )
+    valid_until: str | None = Field(
+        default=None,
+        description=(
+            "The last date (YYYY-MM-DD) the levels stay valid, within five days after the analysis "
+            "date. Omit for a flat trade."
+        ),
+    )
+
+    @field_validator("entry", "stop_loss", "take_profit", "risk_percent", mode="before")
+    @classmethod
+    def _nullish_float_to_none(cls, v):
+        return _coerce_optional_float(v)
+
+
+# ---------------------------------------------------------------------------
 # Portfolio Manager
 # ---------------------------------------------------------------------------
 
@@ -257,6 +326,14 @@ class PortfolioDecision(BaseModel):
     time_horizon: str | None = Field(
         default=None,
         description="Optional recommended holding period, e.g. '3-6 months'.",
+    )
+    trade: TradeProposal | None = Field(
+        default=None,
+        description=(
+            "The single executable trade this decision produces, revised after the risk debate "
+            "from the Trader's proposal. Direction must agree with the rating: Buy and Overweight "
+            "may be long or flat, Sell and Underweight short or flat, Hold flat."
+        ),
     )
 
     @field_validator("price_target", mode="before")

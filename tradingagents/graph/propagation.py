@@ -62,6 +62,9 @@ class Propagator:
             "fundamentals_report": "",
             "sentiment_report": "",
             "news_report": "",
+            "trade_proposal": {},
+            "trade_notes": [],
+            "risk_decision": {},
         }
 
     def get_graph_args(self, callbacks: list | None = None) -> dict[str, Any]:

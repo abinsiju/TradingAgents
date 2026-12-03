@@ -56,29 +56,40 @@ def bind_structured(llm: Any, schema: type[T], agent_name: str) -> Any | None:
         return None
 
 
-def invoke_structured(structured_llm: Any | None, prompt: Any, agent_name: str) -> T | None:
+def invoke_structured(
+    structured_llm: Any | None, prompt: Any, agent_name: str, retries: int = 0
+) -> T | None:
     """Run the structured call; ``None`` when there is none or it fails.
 
     ``prompt`` is whatever the underlying LLM accepts (a string for chat
     invocations, a list of message dicts for chat models that take that
     shape), so a caller can forward the same value to its free-text fallback.
+    A failed call is tried again ``retries`` more times before giving up.
     """
     if structured_llm is None:
         return None
-    try:
-        result = structured_llm.invoke(prompt)
-        if result is None:
-            # A thinking model can answer in plain text instead of calling
-            # the tool, leaving the parser with nothing to return. Treat it
-            # as a structured miss and fall back, with a clear reason.
-            raise ValueError("structured output returned no parsed result")
-        return result
-    except Exception as exc:
-        logger.warning(
-            "%s: structured-output invocation failed (%s); retrying once as free text",
-            agent_name, exc,
-        )
-        return None
+    attempts = 1 + max(0, retries)
+    for attempt in range(1, attempts + 1):
+        try:
+            result = structured_llm.invoke(prompt)
+            if result is None:
+                # A thinking model can answer in plain text instead of calling
+                # the tool, leaving the parser with nothing to return. Treat it
+                # as a structured miss and fall back, with a clear reason.
+                raise ValueError("structured output returned no parsed result")
+            return result
+        except Exception as exc:
+            if attempt < attempts:
+                logger.warning(
+                    "%s: structured-output invocation failed (%s); retrying (%d of %d)",
+                    agent_name, exc, attempt, attempts - 1,
+                )
+                continue
+            logger.warning(
+                "%s: structured-output invocation failed (%s); retrying once as free text",
+                agent_name, exc,
+            )
+    return None
 
 
 def invoke_structured_or_freetext(

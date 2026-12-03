@@ -837,7 +837,9 @@ class TestPortfolioManagerInjection:
         llm.invoke.return_value = MagicMock(content=plain_response)
         pm_node = create_portfolio_manager(llm)
         result = pm_node(_make_pm_state())
-        assert result["final_trade_decision"] == plain_response
+        # The prose is kept as written; the flat trade the fallback implies follows it.
+        assert result["final_trade_decision"].startswith(plain_response)
+        assert result["trade_proposal"]["direction"] == "flat"
 
     # get_past_context ordering and limits
 

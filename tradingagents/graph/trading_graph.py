@@ -462,6 +462,9 @@ class TradingAgentsGraph:
             "investment_plan": final_state["investment_plan"],
             "final_trade_decision": final_state["final_trade_decision"],
             "final_rating": run_rating(final_state),
+            "trade_proposal": final_state.get("trade_proposal"),
+            "trade_notes": final_state.get("trade_notes"),
+            "risk_decision": final_state.get("risk_decision"),
             "run_settings": self.run_settings(),
         }
 
