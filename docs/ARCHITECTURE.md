@@ -385,10 +385,13 @@ alone.
 - **Additions beyond the list you gave:** no leverage (a position never exceeds the account) and a stale-price check
   (entry within 2 ATR of the last close), because a tight stop would otherwise size a position larger than the
   account, and an entry far from the market would pass every other rule.
-- **Not done:** nothing executes trades or records fills, so the ledger (`ledger.json`) only changes when something
-  writes to it (`PaperLedger.record_pnl`, `open_position`). Loss caps count realized P&L only. The news calendar
-  file ships **empty** on purpose (no event dates are invented), so the blackout rule is inert until you fill
-  `tradingagents/risk/high_impact_events.csv`.
+- **News calendar:** `tradingagents/risk/high_impact_events.csv` holds 34 events to the end of 2027 (8 FOMC decisions,
+  13 CPI releases, 13 jobs reports), each row citing its federalreserve.gov or bls.gov page. Times are written in
+  America/New_York and converted to UTC in code, so daylight saving is handled; each row has its own
+  `minutes_before` and `minutes_after` (FOMC days block 13:30 to 16:00 ET). The FOMC statement time (14:00) is assumed,
+  and the 2027 Fed dates are tentative until confirmed at the prior meeting. 2027-10-26/27 is a strategy meeting, not
+  a decision. A missing or malformed calendar rejects every trade.
+- **Not done:** loss caps count realized P&L only. Nothing in a run creates paper orders by itself; `paper submit` does.
 - **Kill switch:** `kill_switch.engaged = true` in the limits file, or a file named `KILL_SWITCH` in the risk
   directory (`set_kill_switch(limits, True)`).
 
@@ -407,18 +410,26 @@ Simulated and internal: no broker connection. Code in `tradingagents/paper/`, co
 - **Exits, per bar:** a stop closes at the stop, or at the open if the bar gapped through it; a take-profit closes at
   the target price; when one bar reaches both, the stop is assumed first. On the bar where a limit order fills only
   the stop counts, because the target may have been reached before the fill.
-- **Costs:** `slippage_bps`, `commission_per_unit` and `commission_pct` under `[execution]` in `risk_limits.toml`
-  (commission on both legs). The shipped commission defaults are zero: set them to your broker's.
+- **Costs:** under `[execution]` in `risk_limits.toml`: `slippage_bps` (2), `commission_per_order` (a conservative $1,
+  charged on the entry fill and again on the exit, so a round trip is $2), plus optional `commission_per_unit` and
+  `commission_pct`. Orders that never fill cost nothing.
 - **Books:** realized P&L goes to the ledger on the bar's date, so the daily and weekly loss caps read it; waiting
   orders and open positions count toward the group exposure caps. Unrealized P&L is marked to the last close the
   executor saw. The R-multiple is net P&L over the risk the manager sized (units times the planned entry-to-stop).
-- **Track record:** at submission each structured call in the run (Sentiment Analyst band, Research Manager
-  recommendation, Trader action, Portfolio Manager rating and trade direction) is read into long, short or flat.
-  When the position closes, each directional call is scored right or wrong against the entry-to-exit move and given
-  the R of taking its side (the mirror of the trade's gross R if it disagreed). Stored per agent in the ledger;
-  `agent_stats()` is the leaderboard's raw data. The Market, News and Fundamentals analysts write free text with no
-  stance, so they get unscored rows, and the Bull, Bear and risk debaters argue assigned sides, so they make no call.
-  Scoring them would need a model to read their prose, or a schema change.
+- **Track record:** at submission every call in the run is read from its state log; when the position closes each is
+  settled and stored per agent in the ledger. Nothing calls a model: the agents write the lines below in the same call
+  as their prose and code reads them back (`agents/stance.py`).
+  - *Direction calls*, scored right or wrong against the entry-to-exit move, with the R of taking that side (the mirror
+    of the trade's gross R if it disagreed) and the confidence kept: the Market, News, Fundamentals and Sentiment
+    analysts (a last line `STANCE: direction=bullish|bearish|neutral; confidence=1-5`, free-text report above it; the
+    Sentiment Analyst's structured report carries the same two fields), the Research Manager, the Trader, and the
+    Portfolio Manager's rating and trade.
+  - *Probability calls*, scored with a Brier score `(p - outcome)^2` (0.25 is a coin flip, lower is better, confident
+    misses cost most): the Bull and Bear each end with `PROBABILITY: 0-100` that their side is right (the price rises,
+    or falls, over the life of the trade). The line is kept out of the argument the other side answers. The ledger
+    also settles an event `trade_loses` (net P&L below zero) for the Devil's Advocate once that agent exists.
+  - *Not scored:* the Aggressive, Conservative and Neutral risk debaters make no call yet. A call with no readable line
+    is recorded and left unscored. `agent_stats()` gives hits, mean R and mean Brier per agent: the leaderboard's data.
 - **Limits of the simulation:** daily bars only, so intraday order is guessed (pessimistically). No partial fills,
   no overnight financing, no dividends, and futures contract specifications are not modelled.
 
