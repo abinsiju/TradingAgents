@@ -195,7 +195,8 @@ class PaperExecutor:
             position["mark"], position["mark_date"] = bar.close, bar.date.isoformat()
 
     def _commission(self, price: float, units: float) -> float:
-        return self.limits.commission_per_unit * units + self.limits.commission_pct / 100 * price * units
+        lim = self.limits
+        return lim.commission_per_order + lim.commission_per_unit * units + lim.commission_pct / 100 * price * units
 
     def _close(self, position: dict, bar: rules.Bar, price: float, reason: str, report: UpdateReport) -> None:
         sign = 1 if position["direction"] == "long" else -1

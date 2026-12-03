@@ -28,6 +28,7 @@ class RiskLimits:
     max_entry_distance_atr: float = 2.0
     max_position_notional_pct: float = 100.0
     slippage_bps: float = 2.0
+    commission_per_order: float = 1.0
     commission_per_unit: float = 0.0
     commission_pct: float = 0.0
     daily_loss_pct: float = 2.0
@@ -103,6 +104,9 @@ def load_limits(path: str | Path | None = None, risk_dir: str | Path | None = No
                                                       defaults.max_position_notional_pct)),
         slippage_bps=_positive("execution.slippage_bps", execution.get("slippage_bps", defaults.slippage_bps),
                                allow_zero=True),
+        commission_per_order=_positive("execution.commission_per_order",
+                                       execution.get("commission_per_order", defaults.commission_per_order),
+                                       allow_zero=True),
         commission_per_unit=_positive("execution.commission_per_unit",
                                       execution.get("commission_per_unit", defaults.commission_per_unit),
                                       allow_zero=True),

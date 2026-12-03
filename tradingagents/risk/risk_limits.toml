@@ -14,8 +14,9 @@ min_reward_risk = 1.5         # take-profit distance / stop distance
 max_entry_distance_atr = 2.0  # entry no further than this from the last close, in ATRs (stale levels)
 max_position_notional_pct = 100.0  # no leverage: one position never exceeds the account
 
-[execution]                   # paper-fill assumptions; set these to what your broker would charge
+[execution]                   # paper-fill assumptions, deliberately not flattering; set to your broker's costs
 slippage_bps = 2.0            # market entries fill this many basis points worse than the next open
+commission_per_order = 1.0    # flat dollars per order, charged on the entry fill and again on the exit fill
 commission_per_unit = 0.0     # per share or contract, charged on entry and again on exit
 commission_pct = 0.0          # percent of notional, charged on entry and again on exit
 

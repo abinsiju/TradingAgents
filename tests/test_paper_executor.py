@@ -49,7 +49,9 @@ def decision(status="approve", units=20.0, **kw):
 def limits(tmp_path):
     calendar = tmp_path / "events.csv"
     calendar.write_text("datetime_et,name,source,minutes_before,minutes_after\n", encoding="utf-8")
-    return RiskLimits(risk_dir=tmp_path / "risk", slippage_bps=0.0, calendar_path=calendar)
+    # Costs off, so the fill and exit tests read as plain arithmetic; the cost tests turn them on.
+    return RiskLimits(risk_dir=tmp_path / "risk", slippage_bps=0.0, commission_per_order=0.0,
+                      calendar_path=calendar)
 
 
 def executor(limits, bars, ledger=None, **kw):
@@ -318,13 +320,36 @@ class TestExits:
         assert len(ex.ledger.closed) == 1
 
     def test_commission_comes_off_both_legs(self, limits):
-        lim = limits.with_changes(commission_per_unit=0.05, commission_pct=0.01)
+        lim = limits.with_changes(commission_per_unit=0.05, commission_pct=0.01, commission_per_order=0.0)
         ex = open_long(lim, [bar(D4, 104.0, 112.0, 103.0, 111.0)])
         ex.update(D4)
         # per unit: 0.05 * 20 each way; percent: 0.01% of 2,000 and of 2,200.
         commission = 2 * 0.05 * 20 + 0.0001 * (2000 + 2200)
         t = ex.ledger.closed[0]
         assert t["commission"] == pytest.approx(commission) and t["pnl"] == pytest.approx(200.0 - commission)
+
+    def test_the_default_commission_is_one_dollar_per_order_so_a_round_trip_costs_two(self, limits):
+        from tradingagents.risk import load_limits, DEFAULT_LIMITS_PATH
+        assert RiskLimits().commission_per_order == 1.0
+        assert load_limits(DEFAULT_LIMITS_PATH).commission_per_order == 1.0
+        ex = open_long(limits.with_changes(commission_per_order=1.0), [bar(D4, 104.0, 112.0, 103.0, 111.0)])
+        ex.update(D4)
+        t = ex.ledger.closed[0]
+        assert t["commission"] == pytest.approx(2.0) and t["gross_pnl"] == pytest.approx(200.0)
+        assert t["pnl"] == pytest.approx(198.0) and t["r_multiple"] == pytest.approx(1.98)
+        assert t["gross_r"] == pytest.approx(2.0) and ex.ledger.total_pnl() == pytest.approx(198.0)
+
+    def test_a_losing_trade_pays_both_orders_too(self, limits):
+        ex = open_long(limits.with_changes(commission_per_order=1.0), [bar(D4, 100.0, 101.0, 94.0, 96.0)])
+        ex.update(D4)
+        assert ex.ledger.closed[0]["pnl"] == pytest.approx(-102.0)
+
+    def test_an_order_that_never_fills_costs_nothing(self, limits):
+        ex = executor(limits.with_changes(commission_per_order=1.0),
+                      FakeBars(GLD=[bar(D3, 103.0, 105.0, 102.0, 104.0)]))
+        submit(ex, prop=proposal(valid_until="2026-12-03"))
+        ex.update(D4)
+        assert ex.ledger.expired and ex.ledger.total_pnl() == 0.0
 
     def test_an_update_with_no_new_bars_changes_nothing(self, limits):
         ex = open_long(limits, [bar(D4, 101.0, 106.0, 98.0, 104.0)])

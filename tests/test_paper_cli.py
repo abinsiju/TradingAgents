@@ -51,7 +51,7 @@ def test_submit_update_and_account_follow_a_trade_to_its_close(env):
 
     out = runner.invoke(app, ["paper", "account"])
     assert out.exit_code == 0
-    for needle in ("PAPER ACCOUNT", "10,200.00", "CLOSED TRADES (1)", "take_profit", "+200.00", "R +2.00",
+    for needle in ("PAPER ACCOUNT", "10,198.00", "CLOSED TRADES (1)", "take_profit", "+198.00", "R +1.98",
                    "AGENT TRACK RECORD", "Portfolio Manager (trade)", "right 1 (100%)"):
         assert needle in out.output
 
