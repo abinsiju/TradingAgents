@@ -48,7 +48,7 @@ def decision(status="approve", units=20.0, **kw):
 @pytest.fixture
 def limits(tmp_path):
     calendar = tmp_path / "events.csv"
-    calendar.write_text("start_utc,name\n", encoding="utf-8")
+    calendar.write_text("datetime_et,name,source,minutes_before,minutes_after\n", encoding="utf-8")
     return RiskLimits(risk_dir=tmp_path / "risk", slippage_bps=0.0, calendar_path=calendar)
 
 

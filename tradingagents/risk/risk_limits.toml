@@ -24,7 +24,7 @@ daily_pct = 2.0               # realized loss in a day that halts new trades unt
 weekly_pct = 5.0              # realized loss in a week that halts new trades until the next week
 
 [news]
-blackout_minutes = 30         # no new trade this many minutes either side of a high-impact event
+blackout_minutes = 30         # default window either side of an event; each calendar row can set its own
 calendar_file = "high_impact_events.csv"  # relative to this file; a missing file rejects every trade
 
 [kill_switch]

@@ -170,19 +170,66 @@ def _aware(value: datetime) -> datetime:
 # The news calendar
 # ---------------------------------------------------------------------------
 
+CALENDAR_TZ = ZoneInfo("America/New_York")
+CALENDAR_COLUMNS = ("datetime_et", "name", "source", "minutes_before", "minutes_after")
 
-def load_calendar(path: Path | None) -> list[tuple[datetime, str]]:
-    """High-impact events as (UTC time, name). A missing or malformed file raises."""
+
+@dataclass(frozen=True)
+class CalendarEvent:
+    """A high-impact event and the window around it in which no new trade may start."""
+
+    start_utc: datetime
+    name: str
+    source: str
+    minutes_before: int
+    minutes_after: int
+
+    @property
+    def window(self) -> tuple[datetime, datetime]:
+        return (self.start_utc - timedelta(minutes=self.minutes_before),
+                self.start_utc + timedelta(minutes=self.minutes_after))
+
+
+def _minutes(cell: str, default: int, line: str) -> int:
+    if not cell.strip():
+        return default
+    value = int(cell.strip())
+    if value < 0:
+        raise ValueError(f"negative blackout minutes in {line!r}")
+    return value
+
+
+def load_calendar(path: Path | None, default_minutes: int = 30) -> list[CalendarEvent]:
+    """High-impact events from the calendar CSV. A missing or malformed file raises.
+
+    Times are America/New_York wall-clock times and are converted to UTC here, so daylight saving is
+    handled by the time zone database and not by whoever wrote the file. An offset written into a time is
+    honoured. Blank before/after cells use ``default_minutes``.
+    """
     if path is None:
         raise ValueError("no news calendar is configured")
     events = []
     with open(path, encoding="utf-8", newline="") as handle:
         rows = csv.reader(line for line in handle if line.strip() and not line.lstrip().startswith("#"))
+        header = next(rows, None)
+        if header is None:
+            return events
+        if tuple(c.strip() for c in header[:3]) != CALENDAR_COLUMNS[:3]:
+            raise ValueError(f"calendar header must start with {', '.join(CALENDAR_COLUMNS[:3])}; got {header}")
         for row in rows:
-            if row[0].strip().lower() == "start_utc":
-                continue
-            when = datetime.fromisoformat(row[0].strip().replace("Z", "+00:00"))
-            events.append((_aware(when).astimezone(UTC), row[1].strip() if len(row) > 1 else "event"))
+            line = ",".join(row)
+            local = datetime.fromisoformat(row[0].strip().replace(" ", "T"))
+            if local.tzinfo is None:
+                aware = local.replace(tzinfo=CALENDAR_TZ)
+                if aware.astimezone(UTC).astimezone(CALENDAR_TZ).replace(tzinfo=None) != local:
+                    raise ValueError(f"{row[0]!r} does not exist in America/New_York (clocks skip it)")
+            else:
+                aware = local
+            cells = [*row, "", "", "", "", ""]
+            events.append(CalendarEvent(
+                start_utc=aware.astimezone(UTC), name=cells[1].strip() or "event", source=cells[2].strip(),
+                minutes_before=_minutes(cells[3], default_minutes, line),
+                minutes_after=_minutes(cells[4], default_minutes, line)))
     return events
 
 
@@ -266,15 +313,16 @@ class RiskManager:
 
         # News blackout. A calendar that cannot be read closes the gate.
         try:
-            events = load_calendar(lim.calendar_path)
+            events = load_calendar(lim.calendar_path, lim.blackout_minutes)
         except (OSError, ValueError, IndexError) as exc:
             check("news_blackout", False, f"news calendar unreadable ({exc}); failing closed")
         else:
-            window = timedelta(minutes=lim.blackout_minutes)
-            near = [(w, n) for w, n in events if abs(now - w) <= window]
+            near = [e for e in events if e.window[0] <= now <= e.window[1]]
             check("news_blackout", not near,
-                  "within " + f"{lim.blackout_minutes} minutes of high-impact news: "
-                  + ", ".join(f"{n} at {w:%Y-%m-%d %H:%MZ}" for w, n in near))
+                  "inside the blackout window of high-impact news: "
+                  + ", ".join(f"{e.name} at {e.start_utc.astimezone(tz):%Y-%m-%d %H:%M %Z} "
+                              f"(window {e.window[0].astimezone(tz):%H:%M} to {e.window[1].astimezone(tz):%H:%M})"
+                              for e in near))
 
         # Market-dependent rules need an ATR and a last price.
         atr, last = market.atr, market.last_price

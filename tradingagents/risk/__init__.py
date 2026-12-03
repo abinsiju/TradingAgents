@@ -2,6 +2,7 @@
 
 from .limits import DEFAULT_LIMITS_PATH, Group, RiskLimits, load_limits
 from .manager import (
+    CalendarEvent,
     MarketContext,
     PaperLedger,
     RiskDecision,
@@ -12,6 +13,6 @@ from .manager import (
 )
 
 __all__ = [
-    "DEFAULT_LIMITS_PATH", "Group", "MarketContext", "PaperLedger", "RiskDecision", "RiskLimits",
+    "CalendarEvent", "DEFAULT_LIMITS_PATH", "Group", "MarketContext", "PaperLedger", "RiskDecision", "RiskLimits",
     "RiskManager", "RiskStatus", "load_calendar", "load_limits", "set_kill_switch",
 ]

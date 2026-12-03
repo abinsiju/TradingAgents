@@ -1,6 +1,48 @@
-# High-impact US news the risk manager keeps clear of (FOMC decisions, CPI, payrolls, and so on).
-# One event per line: start time in UTC (ISO 8601), then a name. Lines starting with # are ignored.
-# This file is EMPTY on purpose: no event dates are shipped, so the news rule does nothing until you add
-# the dates you trust. Example row (not a real event):
-#   2030-01-01T19:00:00Z,Example rate decision
-start_utc,name
+# High-impact US events the risk manager keeps clear of: no new trade starts inside an event's blackout window.
+# Sources are the official schedules (each row names its page): federalreserve.gov for FOMC, bls.gov for CPI and jobs.
+#
+# Format: datetime_et is America/New_York wall-clock time. The code converts it to UTC, so daylight saving is handled
+# by the time zone database; never write UTC here. minutes_before and minutes_after are the blackout window around it
+# (blank means the default in risk_limits.toml, 30).
+#
+# FOMC rows are the policy decision day. The 14:00 ET statement time is assumed (the Fed's calendar page lists dates
+# only). The window 13:30 to 16:00 ET (30 before, 120 after) covers the statement and the press conference.
+# 2026-12-09 is the last scheduled meeting of 2026. The 2027 dates are TENTATIVE: the Fed confirms each meeting date
+# only at the meeting before it, so re-check them. 2027-10-26/27 is a Monetary Policy Strategy Meeting with no policy
+# decision, so it is not listed. BLS release dates can also be revised.
+# Rows cover dates published as of 2026-12-03 and run to the end of 2027.
+datetime_et,name,source,minutes_before,minutes_after
+2026-12-04 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2026-12-09 14:00,FOMC rate decision,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm,30,120
+2026-12-10 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30
+2027-01-08 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2027-01-13 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30
+2027-01-27 14:00,FOMC rate decision,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm,30,120
+2027-02-05 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2027-02-11 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30
+2027-03-05 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2027-03-10 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30
+2027-03-17 14:00,FOMC rate decision,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm,30,120
+2027-04-02 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2027-04-13 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30
+2027-04-28 14:00,FOMC rate decision,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm,30,120
+2027-05-07 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2027-05-12 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30
+2027-06-04 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2027-06-09 14:00,FOMC rate decision,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm,30,120
+2027-06-10 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30
+2027-07-02 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2027-07-14 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30
+2027-07-28 14:00,FOMC rate decision,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm,30,120
+2027-08-06 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2027-08-11 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30
+2027-09-03 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2027-09-14 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30
+2027-09-15 14:00,FOMC rate decision,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm,30,120
+2027-10-08 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2027-10-14 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30
+2027-11-05 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2027-11-10 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30
+2027-11-17 14:00,FOMC rate decision,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm,30,120
+2027-12-03 08:30,US jobs report (Employment Situation),https://www.bls.gov/schedule/news_release/empsit.htm,30,30
+2027-12-10 08:30,US CPI release,https://www.bls.gov/schedule/news_release/cpi.htm,30,30

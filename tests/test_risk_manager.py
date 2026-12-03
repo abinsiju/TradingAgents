@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -32,7 +33,7 @@ GROUPS = (
 @pytest.fixture
 def limits(tmp_path):
     calendar = tmp_path / "events.csv"
-    calendar.write_text("# no events\nstart_utc,name\n", encoding="utf-8")
+    calendar.write_text("# no events\ndatetime_et,name,source,minutes_before,minutes_after\n", encoding="utf-8")
     return RiskLimits(calendar_path=calendar, groups=GROUPS, risk_dir=tmp_path / "risk")
 
 
@@ -282,49 +283,159 @@ class TestGroupExposure:
         assert d.status == RiskStatus.SHRINK and d.units == 10
 
 
+HEADER = "datetime_et,name,source,minutes_before,minutes_after"
+ET = ZoneInfo("America/New_York")
+
+
 @pytest.mark.unit
 class TestNewsBlackout:
     def _with_events(self, limits, tmp_path, *rows):
         path = tmp_path / "cal.csv"
-        path.write_text("# events\nstart_utc,name\n" + "\n".join(rows) + "\n", encoding="utf-8")
+        path.write_text("# events\n" + HEADER + "\n" + "\n".join(rows) + "\n", encoding="utf-8")
         return limits.with_changes(calendar_path=path)
 
     @pytest.mark.parametrize("minutes, blocked", [(-31, False), (-30, True), (-1, True), (0, True),
                                                   (29, True), (30, True), (31, False)])
     def test_thirty_minutes_either_side_of_an_event(self, limits, tmp_path, minutes, blocked):
-        event = NOW - timedelta(minutes=minutes)
-        lim = self._with_events(limits, tmp_path, f"{event:%Y-%m-%dT%H:%M:%S}Z,CPI")
+        # NOW is 10:00 in New York; the event is `minutes` before it.
+        event = (NOW - timedelta(minutes=minutes)).astimezone(ET)
+        lim = self._with_events(limits, tmp_path, f"{event:%Y-%m-%d %H:%M},CPI,https://x,30,30")
         d = evaluate(lim, long())
         assert ("news_blackout" in failed(d)) is blocked
         if blocked:
             assert "CPI" in " ".join(d.reasons)
 
+    def test_each_event_has_its_own_window(self, limits, tmp_path):
+        # 45 minutes before: blocked by a 60 before window, not by a 30 one; 45 after likewise.
+        lim = self._with_events(limits, tmp_path,
+                                "2026-12-02 10:45,Wide before,https://x,60,0",
+                                "2026-12-02 09:15,Wide after,https://x,0,60")
+        assert "news_blackout" in failed(evaluate(lim, long()))
+        narrow = self._with_events(limits, tmp_path, "2026-12-02 10:45,Narrow,https://x,30,30")
+        assert "news_blackout" not in failed(evaluate(narrow, long()))
+
+    def test_a_zero_minute_window_blocks_only_the_exact_moment(self, limits, tmp_path):
+        lim = self._with_events(limits, tmp_path, "2026-12-02 10:00,Instant,https://x,0,0")
+        assert "news_blackout" in failed(evaluate(lim, long()))
+        assert "news_blackout" not in failed(evaluate(lim, long(), now=NOW + timedelta(minutes=1)))
+
+    def test_blank_minutes_use_the_default_from_the_limits(self, limits, tmp_path):
+        lim = self._with_events(limits, tmp_path, "2026-12-02 10:50,Blank,https://x,,").with_changes(
+            blackout_minutes=60)
+        assert "news_blackout" in failed(evaluate(lim, long()))
+        assert "news_blackout" not in failed(evaluate(lim.with_changes(blackout_minutes=30), long()))
+
+    @pytest.mark.parametrize("now_utc, blocked", [
+        # Winter (EST, UTC-5): 14:00 ET is 19:00Z, so 13:30 to 16:00 ET is 18:30Z to 21:00Z.
+        (datetime(2026, 12, 9, 18, 29, tzinfo=UTC), False), (datetime(2026, 12, 9, 18, 30, tzinfo=UTC), True),
+        (datetime(2026, 12, 9, 21, 0, tzinfo=UTC), True), (datetime(2026, 12, 9, 21, 1, tzinfo=UTC), False)])
+    def test_an_fomc_day_is_blocked_from_1330_to_1600_eastern_in_winter(self, limits, tmp_path, now_utc, blocked):
+        lim = self._with_events(limits, tmp_path, "2026-12-09 14:00,FOMC rate decision,https://x,30,120")
+        d = evaluate(lim, long(valid_until="2026-12-11"), now=now_utc)
+        assert ("news_blackout" in failed(d)) is blocked
+
+    @pytest.mark.parametrize("now_utc, blocked", [
+        # Summer (EDT, UTC-4): the same wall-clock window is an hour earlier in UTC: 17:30Z to 20:00Z.
+        (datetime(2027, 6, 9, 17, 29, tzinfo=UTC), False), (datetime(2027, 6, 9, 17, 30, tzinfo=UTC), True),
+        (datetime(2027, 6, 9, 20, 0, tzinfo=UTC), True), (datetime(2027, 6, 9, 20, 1, tzinfo=UTC), False)])
+    def test_the_same_window_moves_an_hour_in_utc_in_summer(self, limits, tmp_path, now_utc, blocked):
+        lim = self._with_events(limits, tmp_path, "2027-06-09 14:00,FOMC rate decision,https://x,30,120")
+        d = evaluate(lim, long(valid_until="2027-06-11"), now=now_utc)
+        assert ("news_blackout" in failed(d)) is blocked
+
+    def test_the_clock_change_weekend_converts_each_side_correctly(self, tmp_path):
+        path = tmp_path / "cal.csv"
+        path.write_text(HEADER + "\n2027-03-12 08:30,Before change,https://x,30,30\n"
+                        "2027-03-15 08:30,After change,https://x,30,30\n", encoding="utf-8")
+        before, after = load_calendar(path)
+        assert before.start_utc == datetime(2027, 3, 12, 13, 30, tzinfo=UTC)     # EST
+        assert after.start_utc == datetime(2027, 3, 15, 12, 30, tzinfo=UTC)      # EDT, after Mar 14
+
     def test_an_event_hours_away_does_not_block(self, limits, tmp_path):
-        lim = self._with_events(limits, tmp_path, "2026-12-02T19:00:00Z,FOMC")
+        lim = self._with_events(limits, tmp_path, "2026-12-02 14:00,FOMC,https://x,30,120")
         assert evaluate(lim, long()).status == RiskStatus.APPROVE
 
-    def test_the_window_length_comes_from_the_limits_file(self, limits, tmp_path):
-        lim = self._with_events(limits, tmp_path, "2026-12-02T15:50:00Z,NFP").with_changes(blackout_minutes=60)
-        assert "news_blackout" in failed(evaluate(lim, long()))
-
-    def test_an_empty_calendar_blocks_nothing(self, limits):
+    def test_a_calendar_with_no_events_blocks_nothing(self, limits):
         assert evaluate(limits, long()).checks["news_blackout"] == "pass"
 
     def test_a_missing_calendar_closes_the_gate(self, limits, tmp_path):
         d = evaluate(limits.with_changes(calendar_path=tmp_path / "nope.csv"), long())
         assert d.status == RiskStatus.REJECT and "calendar unreadable" in " ".join(d.reasons)
 
-    def test_a_malformed_calendar_closes_the_gate(self, limits, tmp_path):
-        d = evaluate(self._with_events(limits, tmp_path, "not-a-time,CPI"), long())
+    @pytest.mark.parametrize("row", ["not-a-time,CPI,https://x,30,30", "2026-12-02 10:00,CPI,https://x,-5,30",
+                                     "2026-12-02 10:00,CPI,https://x,soon,30",
+                                     "2027-03-14 02:30,Skipped hour,https://x,30,30"])
+    def test_a_malformed_row_closes_the_gate(self, limits, tmp_path, row):
+        d = evaluate(self._with_events(limits, tmp_path, row), long())
         assert d.status == RiskStatus.REJECT and "news_blackout" in failed(d)
 
-    def test_comments_and_the_header_are_skipped_and_offsets_are_read(self, tmp_path):
-        path = tmp_path / "c.csv"
-        path.write_text("# c\nstart_utc,name\n2026-12-02T09:30:00-05:00,Open\n", encoding="utf-8")
-        assert load_calendar(path) == [(datetime(2026, 12, 2, 14, 30, tzinfo=UTC), "Open")]
+    def test_a_wrong_header_closes_the_gate(self, limits, tmp_path):
+        path = tmp_path / "old.csv"
+        path.write_text("start_utc,name\n2026-12-02T15:00:00Z,CPI\n", encoding="utf-8")
+        d = evaluate(limits.with_changes(calendar_path=path), long())
+        assert d.status == RiskStatus.REJECT and "header" in " ".join(d.reasons)
 
-    def test_the_shipped_calendar_is_valid_and_empty(self):
-        assert load_calendar(DEFAULT_LIMITS_PATH.with_name("high_impact_events.csv")) == []
+    def test_comments_and_the_header_are_skipped_and_an_offset_is_honoured(self, tmp_path):
+        path = tmp_path / "c.csv"
+        path.write_text("# c\n" + HEADER + "\n2026-12-02T09:30:00-05:00,Open,https://x,15,45\n", encoding="utf-8")
+        (event,) = load_calendar(path)
+        assert event.start_utc == datetime(2026, 12, 2, 14, 30, tzinfo=UTC)
+        assert (event.minutes_before, event.minutes_after, event.source) == (15, 45, "https://x")
+
+    def test_an_empty_file_has_no_events(self, tmp_path):
+        path = tmp_path / "e.csv"
+        path.write_text("# nothing\n", encoding="utf-8")
+        assert load_calendar(path) == []
+
+
+@pytest.mark.unit
+class TestShippedCalendar:
+    EVENTS = load_calendar(DEFAULT_LIMITS_PATH.with_name("high_impact_events.csv"))
+
+    def _of(self, word):
+        return [e for e in self.EVENTS if word in e.name]
+
+    def test_it_holds_the_checked_dates(self):
+        dates = lambda word: [e.start_utc.astimezone(ET).strftime("%Y-%m-%d") for e in self._of(word)]  # noqa: E731
+        assert dates("FOMC") == ["2026-12-09", "2027-01-27", "2027-03-17", "2027-04-28", "2027-06-09",
+                                 "2027-07-28", "2027-09-15", "2027-11-17"]
+        assert dates("CPI") == ["2026-12-10", "2027-01-13", "2027-02-11", "2027-03-10", "2027-04-13",
+                                "2027-05-12", "2027-06-10", "2027-07-14", "2027-08-11", "2027-09-14",
+                                "2027-10-14", "2027-11-10", "2027-12-10"]
+        assert dates("jobs") == ["2026-12-04", "2027-01-08", "2027-02-05", "2027-03-05", "2027-04-02",
+                                 "2027-05-07", "2027-06-04", "2027-07-02", "2027-08-06", "2027-09-03",
+                                 "2027-10-08", "2027-11-05", "2027-12-03"]
+        assert len(self.EVENTS) == 34
+
+    def test_the_october_2027_strategy_meeting_is_not_a_decision(self):
+        assert not [e for e in self._of("FOMC") if e.start_utc.astimezone(ET).strftime("%Y-%m") == "2027-10"]
+
+    def test_every_fomc_day_is_blocked_from_1330_to_1600_eastern(self):
+        for e in self._of("FOMC"):
+            start, end = (t.astimezone(ET) for t in e.window)
+            assert (start.strftime("%H:%M"), end.strftime("%H:%M")) == ("13:30", "16:00"), e
+            assert e.start_utc.astimezone(ET).strftime("%H:%M") == "14:00"
+
+    def test_bls_releases_are_at_0830_eastern_with_thirty_minutes_either_side(self):
+        for e in [*self._of("CPI"), *self._of("jobs")]:
+            assert e.start_utc.astimezone(ET).strftime("%H:%M") == "08:30"
+            assert (e.minutes_before, e.minutes_after) == (30, 30)
+
+    def test_utc_follows_daylight_saving(self):
+        utc_hours = {e.start_utc.astimezone(ET).utcoffset(): e.start_utc.hour for e in self._of("CPI")}
+        assert utc_hours == {timedelta(hours=-5): 13, timedelta(hours=-4): 12}
+
+    def test_every_row_cites_an_official_page_on_the_right_site(self):
+        for e in self.EVENTS:
+            assert e.source.startswith(("https://www.federalreserve.gov/", "https://www.bls.gov/")), e
+            assert ("federalreserve.gov" in e.source) == ("FOMC" in e.name), e
+
+    def test_the_file_says_the_2027_fomc_dates_are_tentative(self):
+        text = DEFAULT_LIMITS_PATH.with_name("high_impact_events.csv").read_text(encoding="utf-8")
+        assert "TENTATIVE" in text and "2027-10-26/27" in text and "America/New_York" in text
+
+    def test_the_shipped_limits_use_it(self):
+        assert load_limits(DEFAULT_LIMITS_PATH).calendar_path.name == "high_impact_events.csv"
 
 
 @pytest.mark.unit
